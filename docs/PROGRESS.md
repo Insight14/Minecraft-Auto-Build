@@ -1,5 +1,23 @@
 # Progress Log
 
+## Milestone 1 — Placement core
+- **Date**: 2026-12-11
+- **What was done**:
+  - Added pure-Java (zero Minecraft imports) placement engine in `dev.you.aibuilder.place`: `BlockCoord`, `BatchId`, `Placement`, `WorldBlockAccess`, `UndoStack` (50-batch cap, reverse-order replay), `PlacementQueue` (40 blocks/tick default, fast-build toggle, no-op skip, unloaded-chunk pause/resume, batch cancellation), and `DebugHouse` (hardcoded 7x7 cottage sorted bottom-up).
+  - Added thin Minecraft/Fabric adapters in `dev.you.aibuilder.mc`: `ServerWorldBlockAccess` (using `BlockStateParser` with state cache and `UPDATE_CLIENTS | UPDATE_KNOWN_SHAPE | UPDATE_SUPPRESS_DROPS` flags) and `PlacementManager` (per-dimension queues, shared `UndoStack`, `ServerTickEvents.END_WORLD_TICK`, `ServerLifecycleEvents.SERVER_STOPPED`).
+  - Wired `/ai test` and `/ai undo` in `AiBuilderMod` via `CommandRegistrationCallback`.
+  - Added JUnit 5 tests (`UndoStackTest`, `PlacementQueueTest`, `DebugHouseTest`).
+- **Deviations from spec**:
+  - `PlacementQueue` and `UndoStack` use pure-Java `BlockCoord` and `String` block state specs behind `WorldBlockAccess` (rather than `BlockPos` / `BlockState` directly) so all placement, throttling, chunk-pause, and undo logic runs under JUnit 5 without Minecraft, per Section 2.
+  - Unloaded chunks pause the queue at `peekFirst()` instead of polling/requeuing to the tail so bottom-up support order is strictly preserved.
+- **Verification**:
+  - `./gradlew test` passed (all unit tests in `SanityTest`, `UndoStackTest`, `PlacementQueueTest`, `DebugHouseTest`).
+  - `./gradlew runServer` live test: `ai test` queued 391 blocks (`batch-1`) and completed across ticks; `ai undo` restored all 355 modified blocks cleanly and shut down with exit code 0.
+- **What is next**:
+  - **Milestone 2 (Ghost preview)**: Inspect client world rendering (`WorldRenderEvents`) and Fabric networking (`CustomPayload` / `PayloadTypeRegistry` / `ServerPlayNetworking` / `ClientPlayNetworking`); implement `GhostSet`, `GhostRenderer` interface + implementation in `render/`, and preview/confirm/cancel packet flow.
+- **Known issues**:
+  - None.
+
 ## Milestone 0 — Setup
 - **Date**: 2026-12-11
 - **What was done**:
