@@ -87,6 +87,15 @@ public final class LinePredictor implements Predictor {
 		if ("wall".equals(ctx.preferredKind()) || "column".equals(ctx.preferredKind())) {
 			confidence = Math.min(0.96, confidence + 0.06);
 		}
+		if (ctx.intent() != null && ctx.intent().axis() != null) {
+			String ax = ctx.intent().axis();
+			boolean axisMatch = ("x".equals(ax) && dx != 0)
+					|| ("y".equals(ax) && dy != 0)
+					|| ("z".equals(ax) && dz != 0);
+			if (axisMatch) {
+				confidence = Math.min(0.97, confidence + 0.04);
+			}
+		}
 
 		String noun = vertical ? "column" : "line";
 		String label = String.format("Continue %s (%d blocks)", noun, placements.size());

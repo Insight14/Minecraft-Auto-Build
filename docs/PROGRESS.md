@@ -1,5 +1,25 @@
 # Progress Log
 
+## Milestone 9 — Autocomplete T2
+- **Date**: 2026-12-11
+- **What was done**:
+  - Implemented `dev.you.aibuilder.track.IntentInferer`: triggers async `OllamaBackend.inferIntent(RecentBlocks)` (`20s` timeout) on a daemon worker after `>= 1000ms` idle with `>= 3` placements when Tier 1 lacks high-confidence (`>= 0.85`) matches, caches results per `StructureBounds` (`DEFAULT_MATERIAL_BOUND_DELTA = 2`, `DEFAULT_MATERIAL_COUNT_DELTA = 6`), logs latency/outcomes via `LlmLog`, and discards stale responses whenever structure mutations bump the generation counter.
+  - Added `IntentPredictor` in `dev.you.aibuilder.track.predictors` to generate Tier-2 intent-assisted suggestions (`roof_gable`, `roof_hip`, `wall`, `tower`, `column`, `stairs`) within safe `ScopeCaps` & `WorldQuery` bounds when Tier 1 geometry alone is ambiguous.
+  - Extended `PredictionContext`, `SuggestionEngine`, and `LinePredictor` with `BuildIntent` bias & automatic bounds-change invalidation.
+  - Wired `IntentInferer` into `AiBuilderClient` (returning async results via `Minecraft.execute(...)` with zero game-thread stalls) and displayed optional AI intent badges (`(AI: <kind>)`) in `AgentSessionState` / `ProgressHud`.
+  - Added `IntentInfererAndPredictorTest` (`3` tests covering idle delay, high-confidence skip, bounds caching, stale discard, fail-soft error handling, and roof/tower suggestion unlocks) plus `liveInferIntentClassifiesWallAndRoof` in `LiveOllamaIntegrationTest`.
+- **Deviations from spec**:
+  - None.
+- **Verification**:
+  - `./gradlew test --tests "*Test" --tests "!LiveOllamaIntegrationTest"`: `49` unit tests passed (`0` failures, `0` skipped).
+  - `./gradlew test --tests "dev.you.aibuilder.llm.LiveOllamaIntegrationTest.liveInferIntentClassifiesWallAndRoof"`: passed via `qwen2.5:7b` (`kind=wall axis=x len=6 w=1 conf=0.90 elapsed=1487ms`).
+  - `./gradlew runClient --no-daemon`: launched Minecraft `1.21.1` client (`CLIENT_INIT_OK=True`).
+- **What is next**:
+  - **Build Uniqueness (`>= 10-20%` per-execution difference)**: Add per-execution variation seed through `PlanPipeline` / `SiteContext` / `TemplateFallback` and seeded structural/architectural variations in `PlanCompiler`, plus JUnit diff check verifying `>= 10-20%` block difference across repeated runs on the same seed/coords.
+  - **Milestone 10 (Polish)**: `AiBuilderConfig` (`config/aibuilder.json`), `/ai config reload`, error message polish, performance budget audit, and `testing/checklist.md`.
+- **Known issues**:
+  - Live interactive keyboard/mouse playtesting of Tier-2 pause inference inside a graphical singleplayer session requires manual playtesting.
+
 ## Milestone 8 — Autocomplete T1
 - **Date**: 2026-12-11
 - **What was done**:

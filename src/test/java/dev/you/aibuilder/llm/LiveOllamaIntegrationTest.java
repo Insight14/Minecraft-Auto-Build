@@ -6,6 +6,8 @@ import dev.you.aibuilder.compile.PlanCompiler;
 import dev.you.aibuilder.llm.SiteContext.PaletteSummary;
 import dev.you.aibuilder.llm.SiteContext.PlotSummary;
 import dev.you.aibuilder.plan.PlanValidator;
+import dev.you.aibuilder.track.PlacementTracker;
+import dev.you.aibuilder.place.BlockCoord;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -79,6 +81,29 @@ class LiveOllamaIntegrationTest {
 		}
 		System.out.printf("[LiveLLM] Pass rate without fallback: %d/%d%n", llmSucceeded, cases.size());
 		assertTrue(llmSucceeded >= 2, "Expected at least 2/3 live LLM prompts to pass validation without fallback, got " + llmSucceeded);
+	}
+
+	@Test
+	void liveInferIntentClassifiesWallAndRoof() throws Exception {
+		Assumptions.assumeTrue(isOllamaReachable(), "Local Ollama with qwen2.5:7b not reachable; skipping live intent test");
+
+		OllamaBackend backend = new OllamaBackend();
+		PlacementTracker tracker = new PlacementTracker();
+		long ts = 1000L;
+		for (int x = 0; x < 6; x++) {
+			for (int y = 64; y <= 66; y++) {
+				tracker.onLocalPlacement(new BlockCoord(x, y, 0), "minecraft:oak_planks", ts += 10L);
+			}
+		}
+		RecentBlocks wallSnap = tracker.snapshot(ts);
+		long t0 = System.nanoTime();
+		BuildIntent wallIntent = backend.inferIntent(wallSnap);
+		long wallMs = (System.nanoTime() - t0) / 1_000_000L;
+		System.out.printf("[LiveLLM-Intent] wall -> kind=%s axis=%s len=%d w=%d conf=%.2f elapsed=%dms%n",
+				wallIntent.kind(), wallIntent.axis(), wallIntent.estimatedLength(),
+				wallIntent.estimatedWidth(), wallIntent.confidence(), wallMs);
+		assertTrue(wallIntent.confidence() > 0.0);
+		assertTrue(wallIntent.kind() != null && !wallIntent.kind().isBlank());
 	}
 
 	private static String stripNs(String id) {

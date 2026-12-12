@@ -74,6 +74,7 @@ public final class AgentSessionState {
 	private boolean autocompleteEnabled = true;
 	private String autocompleteScope = "Section";
 	private String activeSuggestionLabel = "";
+	private String inferredIntentLabel = "";
 	private long autocompleteNoticeTimestampMs = 0L;
 
 	public synchronized void onPlanningStarted(String prompt, String status) {
@@ -284,6 +285,7 @@ public final class AgentSessionState {
 		this.scoutPlots.clear();
 		this.seedResults.clear();
 		this.activeSuggestionLabel = "";
+		this.inferredIntentLabel = "";
 		this.autocompleteNoticeTimestampMs = 0L;
 	}
 
@@ -291,13 +293,19 @@ public final class AgentSessionState {
 			boolean enabled,
 			String scopeName,
 			String suggestionLabel,
+			String intentLabel,
 			boolean touchNoticeTimestamp) {
 		this.autocompleteEnabled = enabled;
 		this.autocompleteScope = scopeName == null ? "Section" : scopeName;
 		this.activeSuggestionLabel = suggestionLabel == null ? "" : suggestionLabel;
+		this.inferredIntentLabel = intentLabel == null ? "" : intentLabel;
 		if (touchNoticeTimestamp) {
 			this.autocompleteNoticeTimestampMs = System.currentTimeMillis();
 		}
+	}
+
+	public synchronized String inferredIntentLabel() {
+		return inferredIntentLabel;
 	}
 
 	public synchronized boolean isAutocompleteEnabled() {

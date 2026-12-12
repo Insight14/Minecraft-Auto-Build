@@ -83,11 +83,12 @@ public final class ProgressHud {
 	private void renderAutocompletePill(GuiGraphics g, Minecraft mc) {
 		Font font = mc.font;
 		String label = state.activeSuggestionLabel();
+		String intentTag = state.inferredIntentLabel().isEmpty() ? "" : " (" + state.inferredIntentLabel() + ")";
 		String text;
 		int borderColor;
 		int textColor;
 		if (!label.isEmpty()) {
-			text = String.format("[P] %s  [O] Dismiss  [[ / ]]: %s", label, state.autocompleteScope());
+			text = String.format("[P] %s%s  [O] Dismiss  [[ / ]]: %s", label, intentTag, state.autocompleteScope());
 			borderColor = 0xFF55D47A;
 			textColor = 0xFFE8FFF0;
 		} else {

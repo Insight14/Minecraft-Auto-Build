@@ -2,6 +2,8 @@ package dev.you.aibuilder;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.Command;
+import dev.you.aibuilder.llm.BuildIntent;
+import dev.you.aibuilder.llm.OllamaBackend;
 import dev.you.aibuilder.mc.ClientWorldQuery;
 import dev.you.aibuilder.net.AiBuilderPackets.BuildProgressPayload;
 import dev.you.aibuilder.net.AiBuilderPackets.CancelBuildPayload;
@@ -26,6 +28,7 @@ import dev.you.aibuilder.render.GhostRenderer;
 import dev.you.aibuilder.render.GhostSet;
 import dev.you.aibuilder.render.GhostTint;
 import dev.you.aibuilder.render.WorldGhostRenderer;
+import dev.you.aibuilder.track.IntentInferer;
 import dev.you.aibuilder.track.PlacementTracker;
 import dev.you.aibuilder.track.ScopeLevel;
 import dev.you.aibuilder.track.Suggestion;
@@ -75,6 +78,7 @@ public class AiBuilderClient implements ClientModInitializer {
 	private static final ProgressHud PROGRESS_HUD = new ProgressHud(SESSION_STATE);
 	private static final PlacementTracker PLACEMENT_TRACKER = new PlacementTracker();
 	private static final SuggestionEngine SUGGESTION_ENGINE = new SuggestionEngine(PLACEMENT_TRACKER);
+	private static final IntentInferer INTENT_INFERER = new IntentInferer(new OllamaBackend());
 	private static final List<PendingPlacementWatch> PENDING_WATCHES = new ArrayList<>();
 
 	private static String renderedSuggestionId = null;
@@ -97,6 +101,10 @@ public class AiBuilderClient implements ClientModInitializer {
 
 	public static SuggestionEngine suggestionEngine() {
 		return SUGGESTION_ENGINE;
+	}
+
+	public static IntentInferer intentInferer() {
+		return INTENT_INFERER;
 	}
 
 	@Override
@@ -138,10 +146,12 @@ public class AiBuilderClient implements ClientModInitializer {
 		AttackBlockCallback.EVENT.register((player, world, hand, pos, direction) -> {
 			if (world.isClientSide && Minecraft.getInstance().player == player && !player.isSpectator()) {
 				SUGGESTION_ENGINE.onBreakStarted(new BlockCoord(pos.getX(), pos.getY(), pos.getZ()));
+				INTENT_INFERER.onStructureChanged();
 				clearSuggestionGhostIfOwned();
 				SESSION_STATE.updateAutocomplete(
 						SUGGESTION_ENGINE.isEnabled(),
 						SUGGESTION_ENGINE.maxScope().displayName(),
+						"",
 						"",
 						false);
 			}
@@ -212,6 +222,11 @@ public class AiBuilderClient implements ClientModInitializer {
 						pos.x, pos.y, pos.z,
 						look.x, look.y, look.z);
 				syncSuggestionGhostAndHud(suggestionOpt.orElse(null), false);
+
+				if (SUGGESTION_ENGINE.isEnabled()) {
+					INTENT_INFERER.maybeTrigger(nowMs, PLACEMENT_TRACKER, suggestionOpt, intent ->
+							client.execute(() -> handleInferredIntent(client, intent)));
+				}
 			}
 		});
 
@@ -241,6 +256,7 @@ public class AiBuilderClient implements ClientModInitializer {
 			PENDING_WATCHES.clear();
 			renderedSuggestionId = null;
 			SUGGESTION_ENGINE.reset();
+			INTENT_INFERER.reset();
 			SESSION_STATE.reset();
 			WORLD_GHOST_RENDERER.clear();
 		});
@@ -415,10 +431,25 @@ public class AiBuilderClient implements ClientModInitializer {
 						new BlockCoord(w.pos().getX(), w.pos().getY(), w.pos().getZ()),
 						serialized,
 						nowMs);
+				INTENT_INFERER.onStructureChanged();
 				clearSuggestionGhostIfOwned();
 				it.remove();
 			}
 		}
+	}
+
+	private static void handleInferredIntent(Minecraft client, BuildIntent intent) {
+		if (client.level == null || client.player == null
+				|| !SUGGESTION_ENGINE.isEnabled()
+				|| SESSION_STATE.isPreviewReady()
+				|| client.screen != null) {
+			return;
+		}
+		long nowMs = System.currentTimeMillis();
+		var bounds = PLACEMENT_TRACKER.activeStructureBounds(nowMs).orElse(null);
+		SUGGESTION_ENGINE.setActiveIntent(intent, bounds, PLACEMENT_TRACKER.size());
+		Optional<Suggestion> improved = SUGGESTION_ENGINE.evaluateNow(new ClientWorldQuery(client.level), nowMs);
+		syncSuggestionGhostAndHud(improved.orElse(null), improved.isPresent());
 	}
 
 	private static void acceptCurrentSuggestion() {
@@ -432,6 +463,7 @@ public class AiBuilderClient implements ClientModInitializer {
 				SUGGESTION_ENGINE.isEnabled(),
 				SUGGESTION_ENGINE.maxScope().displayName(),
 				"",
+				"",
 				false);
 		ClientPlayNetworking.send(new SuggestionAcceptPayload(s.id(), s.scope().name(), s.blocks()));
 	}
@@ -443,15 +475,21 @@ public class AiBuilderClient implements ClientModInitializer {
 				SUGGESTION_ENGINE.isEnabled(),
 				SUGGESTION_ENGINE.maxScope().displayName(),
 				"",
+				"",
 				false);
 	}
 
 	private static void syncSuggestionGhostAndHud(Suggestion suggestion, boolean touchNoticeTimestamp) {
 		String label = suggestion == null ? "" : suggestion.label();
+		String intentLabel = SUGGESTION_ENGINE.activeIntent()
+				.filter(i -> i.kind() != null && !"other".equals(i.kind()))
+				.map(i -> "AI: " + i.kind())
+				.orElse("");
 		SESSION_STATE.updateAutocomplete(
 				SUGGESTION_ENGINE.isEnabled(),
 				SUGGESTION_ENGINE.maxScope().displayName(),
 				label,
+				intentLabel,
 				touchNoticeTimestamp);
 		if (suggestion == null) {
 			clearSuggestionGhostIfOwned();

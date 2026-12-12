@@ -1,11 +1,13 @@
 package dev.you.aibuilder.track;
 
+import dev.you.aibuilder.llm.BuildIntent;
 import dev.you.aibuilder.place.BlockCoord;
 import dev.you.aibuilder.place.Placement;
 import dev.you.aibuilder.track.PlacementTracker.StructureBounds;
 import dev.you.aibuilder.track.ScopeLevel.ScopeCaps;
 import dev.you.aibuilder.track.predictors.BlockStateUtil;
 import dev.you.aibuilder.track.predictors.FillPredictor;
+import dev.you.aibuilder.track.predictors.IntentPredictor;
 import dev.you.aibuilder.track.predictors.LinePredictor;
 import dev.you.aibuilder.track.predictors.MirrorPredictor;
 import dev.you.aibuilder.track.predictors.PeriodicPredictor;
@@ -34,6 +36,9 @@ public final class SuggestionEngine {
 	private boolean enabled = true;
 	private ScopeLevel maxScope = ScopeLevel.SECTION;
 	private String preferredKind = null;
+	private BuildIntent activeIntent = null;
+	private StructureBounds activeIntentBounds = null;
+	private int activeIntentCount = 0;
 
 	private long pendingEvalDeadlineMs = Long.MAX_VALUE;
 	private boolean hasPendingEval = false;
@@ -45,7 +50,8 @@ public final class SuggestionEngine {
 				new FillPredictor(),
 				new PeriodicPredictor(),
 				new LinePredictor(),
-				new MirrorPredictor()));
+				new MirrorPredictor(),
+				new IntentPredictor()));
 	}
 
 	public SuggestionEngine(PlacementTracker tracker, List<Predictor> predictors) {
@@ -103,6 +109,17 @@ public final class SuggestionEngine {
 		this.preferredKind = preferredKind;
 	}
 
+	public synchronized void setActiveIntent(BuildIntent intent, StructureBounds bounds, int placementCount) {
+		this.activeIntent = intent;
+		this.activeIntentBounds = bounds;
+		this.activeIntentCount = placementCount;
+		this.preferredKind = intent == null ? null : intent.kind();
+	}
+
+	public synchronized Optional<BuildIntent> activeIntent() {
+		return Optional.ofNullable(activeIntent);
+	}
+
 	public synchronized Optional<Suggestion> activeSuggestion() {
 		return Optional.ofNullable(activeSuggestion);
 	}
@@ -125,6 +142,9 @@ public final class SuggestionEngine {
 
 	public synchronized void onBreakStarted(BlockCoord pos) {
 		tracker.onLocalRemoval(pos);
+		activeIntent = null;
+		activeIntentBounds = null;
+		preferredKind = null;
 		dismiss();
 	}
 
@@ -171,7 +191,14 @@ public final class SuggestionEngine {
 		}
 
 		StructureBounds bounds = tracker.activeStructureBounds(nowMs).orElse(null);
-		PredictionContext ctx = new PredictionContext(recent, bounds, world, maxScope, scopeCaps, preferredKind);
+		if (activeIntent != null && activeIntentBounds != null
+				&& !IntentInferer.isMateriallySame(activeIntentBounds, bounds, activeIntentCount, recent.size())) {
+			activeIntent = null;
+			activeIntentBounds = null;
+			preferredKind = null;
+		}
+		PredictionContext ctx = new PredictionContext(
+				recent, bounds, world, maxScope, scopeCaps, preferredKind, activeIntent);
 
 		Suggestion best = null;
 		for (Predictor predictor : predictors) {
@@ -202,6 +229,9 @@ public final class SuggestionEngine {
 	public synchronized void reset() {
 		tracker.clear();
 		preferredKind = null;
+		activeIntent = null;
+		activeIntentBounds = null;
+		activeIntentCount = 0;
 		maxScope = ScopeLevel.SECTION;
 		dismiss();
 	}
