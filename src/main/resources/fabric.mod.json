@@ -1,0 +1,27 @@
+{
+	"schemaVersion": 1,
+	"id": "aibuilder",
+	"version": "${version}",
+	"name": "Minecraft AI Builder",
+	"description": "Local-LLM powered architecture planner, site scouter, seed finder, and build-assist autocomplete for Minecraft Java Edition.",
+	"authors": [
+		"aibuilder"
+	],
+	"license": "CC0-1.0",
+	"icon": "assets/aibuilder/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"dev.you.aibuilder.AiBuilderMod"
+		],
+		"client": [
+			"dev.you.aibuilder.AiBuilderClient"
+		]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "1.21.1",
+		"java": ">=21",
+		"fabric-api": "*"
+	}
+}
