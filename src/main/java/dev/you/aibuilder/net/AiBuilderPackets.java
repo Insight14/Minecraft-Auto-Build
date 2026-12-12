@@ -31,12 +31,14 @@ public final class AiBuilderPackets {
 		PayloadTypeRegistry.playS2C().register(ClearPreviewPayload.TYPE, ClearPreviewPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playS2C().register(BuildProgressPayload.TYPE, BuildProgressPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playS2C().register(ScoutResultPayload.TYPE, ScoutResultPayload.STREAM_CODEC);
+		PayloadTypeRegistry.playS2C().register(SeedResultPayload.TYPE, SeedResultPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playC2S().register(PlanRequestPayload.TYPE, PlanRequestPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playC2S().register(ConfirmBuildPayload.TYPE, ConfirmBuildPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playC2S().register(CancelBuildPayload.TYPE, CancelBuildPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playC2S().register(RecompilePlanPayload.TYPE, RecompilePlanPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playC2S().register(UndoRequestPayload.TYPE, UndoRequestPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playC2S().register(ScoutRequestPayload.TYPE, ScoutRequestPayload.STREAM_CODEC);
+		PayloadTypeRegistry.playC2S().register(SeedSearchRequestPayload.TYPE, SeedSearchRequestPayload.STREAM_CODEC);
 	}
 
 	public record PlanRequestPayload(
@@ -384,6 +386,90 @@ public final class AiBuilderPackets {
 						buf.readUtf()));
 			}
 			return new ScoutResultPayload(seedKnown, note, List.copyOf(plots));
+		}
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
+	public record SeedSearchRequestPayload(String queryText, long count) implements CustomPacketPayload {
+		public static final Type<SeedSearchRequestPayload> TYPE =
+				new Type<>(ResourceLocation.fromNamespaceAndPath(AiBuilderMod.MOD_ID, "seed_search_request"));
+
+		public static final StreamCodec<RegistryFriendlyByteBuf, SeedSearchRequestPayload> STREAM_CODEC =
+				CustomPacketPayload.codec(SeedSearchRequestPayload::write, SeedSearchRequestPayload::read);
+
+		private void write(RegistryFriendlyByteBuf buf) {
+			buf.writeUtf(queryText);
+			buf.writeVarLong(count);
+		}
+
+		private static SeedSearchRequestPayload read(RegistryFriendlyByteBuf buf) {
+			return new SeedSearchRequestPayload(buf.readUtf(), buf.readVarLong());
+		}
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
+	public record SeedEntryDto(
+			long seed,
+			double score,
+			String mcVersion,
+			int spawnX,
+			int spawnZ,
+			String hitsSummary,
+			String pitch) {
+	}
+
+	public record SeedResultPayload(
+			String mcVersion,
+			String statusText,
+			boolean done,
+			List<SeedEntryDto> results) implements CustomPacketPayload {
+		public static final Type<SeedResultPayload> TYPE =
+				new Type<>(ResourceLocation.fromNamespaceAndPath(AiBuilderMod.MOD_ID, "seed_result"));
+
+		public static final StreamCodec<RegistryFriendlyByteBuf, SeedResultPayload> STREAM_CODEC =
+				CustomPacketPayload.codec(SeedResultPayload::write, SeedResultPayload::read);
+
+		private void write(RegistryFriendlyByteBuf buf) {
+			buf.writeUtf(mcVersion);
+			buf.writeUtf(statusText);
+			buf.writeBoolean(done);
+			buf.writeVarInt(results.size());
+			for (SeedEntryDto e : results) {
+				buf.writeLong(e.seed());
+				buf.writeDouble(e.score());
+				buf.writeUtf(e.mcVersion());
+				buf.writeInt(e.spawnX());
+				buf.writeInt(e.spawnZ());
+				buf.writeUtf(e.hitsSummary());
+				buf.writeUtf(e.pitch());
+			}
+		}
+
+		private static SeedResultPayload read(RegistryFriendlyByteBuf buf) {
+			String mcVersion = buf.readUtf();
+			String statusText = buf.readUtf();
+			boolean done = buf.readBoolean();
+			int count = buf.readVarInt();
+			List<SeedEntryDto> list = new ArrayList<>(count);
+			for (int i = 0; i < count; i++) {
+				list.add(new SeedEntryDto(
+						buf.readLong(),
+						buf.readDouble(),
+						buf.readUtf(),
+						buf.readInt(),
+						buf.readInt(),
+						buf.readUtf(),
+						buf.readUtf()));
+			}
+			return new SeedResultPayload(mcVersion, statusText, done, List.copyOf(list));
 		}
 
 		@Override

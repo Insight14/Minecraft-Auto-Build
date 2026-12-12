@@ -2,6 +2,7 @@ package dev.you.aibuilder.ui;
 
 import dev.you.aibuilder.AiBuilderClient;
 import dev.you.aibuilder.net.AiBuilderPackets.PlotInfo;
+import dev.you.aibuilder.net.AiBuilderPackets.SeedEntryDto;
 import dev.you.aibuilder.plan.BuildPlan;
 import dev.you.aibuilder.ui.AgentSessionState.StepEntry;
 import net.minecraft.client.gui.GuiGraphics;
@@ -31,6 +32,7 @@ public final class AgentScreen extends Screen {
 	private EditBox depthBox;
 	private Button planBtn;
 	private Button scoutBtn;
+	private Button seedsBtn;
 	private Button confirmBtn;
 	private Button regenBtn;
 	private Button editBtn;
@@ -62,19 +64,23 @@ public final class AgentScreen extends Screen {
 		int left = (this.width - PANEL_WIDTH) / 2;
 		int top = (this.height - PANEL_HEIGHT) / 2;
 
-		promptBox = new EditBox(this.font, left + 12, top + 28, PANEL_WIDTH - 146, 20, Component.literal("Build prompt"));
+		promptBox = new EditBox(this.font, left + 12, top + 28, PANEL_WIDTH - 196, 20, Component.literal("Build or seed prompt"));
 		promptBox.setMaxLength(200);
 		promptBox.setValue(state.lastPrompt());
 		addRenderableWidget(promptBox);
 
 		planBtn = Button.builder(Component.literal("Plan"), btn -> submitPrompt())
-				.bounds(left + PANEL_WIDTH - 128, top + 28, 52, 20)
+				.bounds(left + PANEL_WIDTH - 178, top + 28, 48, 20)
 				.build();
 		scoutBtn = Button.builder(Component.literal("Scout"), btn -> AiBuilderClient.requestScout(96))
-				.bounds(left + PANEL_WIDTH - 72, top + 28, 60, 20)
+				.bounds(left + PANEL_WIDTH - 126, top + 28, 54, 20)
+				.build();
+		seedsBtn = Button.builder(Component.literal("Seeds"), btn -> submitSeedSearch())
+				.bounds(left + PANEL_WIDTH - 68, top + 28, 56, 20)
 				.build();
 		addRenderableWidget(planBtn);
 		addRenderableWidget(scoutBtn);
+		addRenderableWidget(seedsBtn);
 
 		int btnY = top + 54;
 		confirmBtn = Button.builder(Component.literal("Confirm"), btn -> AiBuilderClient.confirmActivePreview())
@@ -216,6 +222,18 @@ public final class AgentScreen extends Screen {
 					g.drawString(this.font, trimToWidth(line, PANEL_WIDTH - 24), left + 12, y, color, false);
 					y += 12;
 				}
+			} else if (!state.seedResultsSnapshot().isEmpty()) {
+				List<SeedEntryDto> seeds = state.seedResultsSnapshot();
+				for (int i = 0; i < seeds.size() && y < listBottom - 10; i++) {
+					SeedEntryDto s = seeds.get(i);
+					String header = String.format("Seed %d (MC %s, %.2f): %s", s.seed(), s.mcVersion(), s.score(), s.hitsSummary());
+					g.drawString(this.font, trimToWidth(header, PANEL_WIDTH - 24), left + 12, y, 0xFF7CE89E, false);
+					y += 10;
+					if (!s.pitch().isBlank() && y < listBottom) {
+						g.drawString(this.font, trimToWidth("  " + s.pitch(), PANEL_WIDTH - 24), left + 12, y, 0xFFCBD2DC, false);
+						y += 12;
+					}
+				}
 			} else {
 				List<PlotInfo> plots = state.scoutPlotsSnapshot();
 				for (int i = 0; i < plots.size() && y < listBottom; i++) {
@@ -239,6 +257,17 @@ public final class AgentScreen extends Screen {
 		editMode = false;
 		showJson = false;
 		AiBuilderClient.requestPlan(prompt);
+		refreshButtonStates();
+	}
+
+	private void submitSeedSearch() {
+		String query = promptBox.getValue().trim();
+		if (query.isEmpty()) {
+			query = "desert village near mountains within 500 blocks";
+		}
+		editMode = false;
+		showJson = false;
+		AiBuilderClient.requestSeedSearch(query);
 		refreshButtonStates();
 	}
 
@@ -299,6 +328,7 @@ public final class AgentScreen extends Screen {
 		cancelBtn.active = state.isPreviewReady() || state.isBuilding();
 		planBtn.active = !state.isPlanning() && !state.isBuilding();
 		scoutBtn.active = !state.isScouting() && !state.isBuilding();
+		seedsBtn.active = !state.isSearchingSeeds() && !state.isBuilding();
 
 		boolean showEditWidgets = editMode && canEdit;
 		widthBox.visible = showEditWidgets;

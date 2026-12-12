@@ -33,6 +33,12 @@ bin/
 run/
 logs/
 
+# cubiomes-cli build artifacts
+tools/cubiomes-cli/cubiomes-cli
+tools/cubiomes-cli/*.o
+tools/cubiomes-cli/cubiomes/*.o
+tools/cubiomes-cli/cubiomes/*.a
+
 # java
 
 hs_err_*.log

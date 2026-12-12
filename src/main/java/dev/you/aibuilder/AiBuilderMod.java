@@ -32,6 +32,10 @@ import dev.you.aibuilder.scout.Plot;
 import dev.you.aibuilder.scout.SiteSampler;
 import dev.you.aibuilder.scout.StructureLocator;
 import dev.you.aibuilder.scout.TerrainAdapter;
+import dev.you.aibuilder.seed.SeedQueryValidator;
+import dev.you.aibuilder.seed.SeedResult;
+import dev.you.aibuilder.seed.SeedSearch;
+import dev.you.aibuilder.seed.SeedSearchPipeline;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -68,6 +72,7 @@ public class AiBuilderMod implements ModInitializer {
 
 	private static ExecutorService llmExecutor = newLlmExecutor();
 	private static final ScoutManager SCOUT_MANAGER = new ScoutManager(newLlmExecutor());
+	private static final java.util.Map<java.util.UUID, SeedSearch> ACTIVE_SEED_SEARCHES = new java.util.concurrent.ConcurrentHashMap<>();
 	private static volatile boolean debugEnabled = false;
 	private static volatile String lastDebugPlanJson = null;
 	private static volatile String lastDebugValidation = null;
@@ -99,10 +104,19 @@ public class AiBuilderMod implements ModInitializer {
 					ServerPlayer player = context.player();
 					SCOUT_MANAGER.startScout(player.createCommandSourceStack(), player.serverLevel(), player, payload.radius());
 				});
+		ServerPlayNetworking.registerGlobalReceiver(
+				AiBuilderPackets.SeedSearchRequestPayload.TYPE,
+				(payload, context) -> {
+					ServerPlayer player = context.player();
+					startAsyncSeedSearch(player.createCommandSourceStack(), player, payload.queryText(), payload.count());
+				});
 
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
-			PLACEMENT_MANAGER.clearPlayerPreview(handler.getPlayer().getUUID());
-			SCOUT_MANAGER.clearPlayer(handler.getPlayer().getUUID());
+			java.util.UUID pid = handler.getPlayer().getUUID();
+			PLACEMENT_MANAGER.clearPlayerPreview(pid);
+			SCOUT_MANAGER.clearPlayer(pid);
+			SeedSearch active = ACTIVE_SEED_SEARCHES.remove(pid);
+			if (active != null) active.cancel();
 		});
 		ServerTickEvents.END_WORLD_TICK.register(level -> {
 			PLACEMENT_MANAGER.onEndWorldTick(level);
@@ -112,6 +126,8 @@ public class AiBuilderMod implements ModInitializer {
 		ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
 			PLACEMENT_MANAGER.reset();
 			SCOUT_MANAGER.reset();
+			ACTIVE_SEED_SEARCHES.values().forEach(SeedSearch::cancel);
+			ACTIVE_SEED_SEARCHES.clear();
 			shutdownLlmExecutor();
 		});
 
@@ -139,6 +155,9 @@ public class AiBuilderMod implements ModInitializer {
 						.then(Commands.literal("build")
 								.then(Commands.argument("description", StringArgumentType.greedyString())
 										.executes(AiBuilderMod::handleBuildCommand)))
+						.then(Commands.literal("seeds")
+								.then(Commands.argument("query", StringArgumentType.greedyString())
+										.executes(AiBuilderMod::handleSeedsCommand)))
 						.then(Commands.literal("debug").executes(AiBuilderMod::handleDebugCommand))
 						.then(Commands.literal("undo").executes(AiBuilderMod::handleUndoCommand))));
 		LOGGER.info("Minecraft AI Builder initialized (common/server).");
@@ -322,6 +341,96 @@ public class AiBuilderMod implements ModInitializer {
 		}
 		startAsyncBuild(source, source.getLevel(), player, description, bestPlot, locator, 15, 13);
 		return Command.SINGLE_SUCCESS;
+	}
+
+	private static int handleSeedsCommand(CommandContext<CommandSourceStack> ctx) {
+		CommandSourceStack source = ctx.getSource();
+		String query = StringArgumentType.getString(ctx, "query");
+		startAsyncSeedSearch(source, source.getPlayer(), query, SeedSearch.DEFAULT_SEARCH_COUNT);
+		return Command.SINGLE_SUCCESS;
+	}
+
+	private static void startAsyncSeedSearch(
+			CommandSourceStack source,
+			ServerPlayer player,
+			String queryText,
+			long count) {
+		if (queryText == null || queryText.isBlank()) {
+			source.sendFailure(Component.literal("Please provide a seed description."));
+			return;
+		}
+		MinecraftServer server = source.getServer();
+		java.util.UUID key = player != null ? player.getUUID() : new java.util.UUID(0L, 0L);
+		SeedSearch prev = ACTIVE_SEED_SEARCHES.remove(key);
+		if (prev != null) {
+			prev.cancel();
+		}
+		if ("cancel".equalsIgnoreCase(queryText.trim())) {
+			source.sendSuccess(() -> Component.literal("Cancelled active seed search."), false);
+			if (player != null) {
+				ServerPlayNetworking.send(player, new AiBuilderPackets.SeedResultPayload(
+						SeedQueryValidator.PINNED_MC_VERSION, "Seed search cancelled.", true, List.of()));
+			}
+			return;
+		}
+
+		SeedSearch search = new SeedSearch();
+		ACTIVE_SEED_SEARCHES.put(key, search);
+		long effectiveCount = count > 0 ? Math.min(2_000_000L, count) : SeedSearch.DEFAULT_SEARCH_COUNT;
+		String startMsg = "Searching " + effectiveCount + " MC " + SeedQueryValidator.PINNED_MC_VERSION + " seeds for '" + queryText + "'...";
+		source.sendSuccess(() -> Component.literal(startMsg), false);
+		if (player != null) {
+			ServerPlayNetworking.send(player, new AiBuilderPackets.SeedResultPayload(
+					SeedQueryValidator.PINNED_MC_VERSION, startMsg, false, List.of()));
+		}
+
+		SeedSearchPipeline pipeline = new SeedSearchPipeline(
+				OLLAMA_BACKEND, search, LLM_LOG, OLLAMA_BACKEND.config().model());
+		ensureLlmExecutor();
+		llmExecutor.submit(() -> {
+			try {
+				SeedSearchPipeline.SearchOutcome outcome = pipeline.run(
+						queryText, 1L, effectiveCount, 4, 5, null);
+				server.execute(() -> {
+					ACTIVE_SEED_SEARCHES.remove(key, search);
+					List<AiBuilderPackets.SeedEntryDto> dtos = outcome.topResults().stream()
+							.map(r -> new AiBuilderPackets.SeedEntryDto(
+									r.seed(), r.score(), r.mcVersion(),
+									r.spawn().x(), r.spawn().z(),
+									r.hitsSummary(), r.pitch()))
+							.toList();
+					if (player != null && !player.hasDisconnected()) {
+						ServerPlayNetworking.send(player, new AiBuilderPackets.SeedResultPayload(
+								SeedQueryValidator.PINNED_MC_VERSION, outcome.note(), true, dtos));
+						player.sendSystemMessage(Component.literal(outcome.note()));
+						for (SeedResult r : outcome.topResults()) {
+							player.sendSystemMessage(Component.literal(String.format(
+									" Seed %d (MC %s, score %.2f) | spawn(%d,%d) | %s — %s",
+									r.seed(), r.mcVersion(), r.score(),
+									r.spawn().x(), r.spawn().z(), r.hitsSummary(), r.pitch())));
+						}
+					} else if (player == null) {
+						source.sendSuccess(() -> Component.literal(outcome.note()), false);
+						for (SeedResult r : outcome.topResults()) {
+							source.sendSuccess(() -> Component.literal(String.format(
+									" Seed %d (MC %s, score %.2f) | spawn(%d,%d) | %s — %s",
+									r.seed(), r.mcVersion(), r.score(),
+									r.spawn().x(), r.spawn().z(), r.hitsSummary(), r.pitch())), false);
+						}
+					}
+				});
+			} catch (Exception e) {
+				server.execute(() -> {
+					ACTIVE_SEED_SEARCHES.remove(key, search);
+					String err = "Seed search failed: " + e.getMessage();
+					source.sendFailure(Component.literal(err));
+					if (player != null && !player.hasDisconnected()) {
+						ServerPlayNetworking.send(player, new AiBuilderPackets.SeedResultPayload(
+								SeedQueryValidator.PINNED_MC_VERSION, err, true, List.of()));
+					}
+				});
+			}
+		});
 	}
 
 	private static void startAsyncBuild(

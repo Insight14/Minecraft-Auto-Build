@@ -1,6 +1,7 @@
 package dev.you.aibuilder.ui;
 
 import dev.you.aibuilder.net.AiBuilderPackets.PlotInfo;
+import dev.you.aibuilder.net.AiBuilderPackets.SeedEntryDto;
 import dev.you.aibuilder.place.PendingPreviewStore.StepSummary;
 import dev.you.aibuilder.plan.BuildPlan;
 import dev.you.aibuilder.plan.PlanSchema;
@@ -66,8 +67,10 @@ public final class AgentSessionState {
 	private long terminalStateTimestampMs = 0L;
 	private final List<StepEntry> steps = new ArrayList<>();
 	private final List<PlotInfo> scoutPlots = new ArrayList<>();
+	private final List<SeedEntryDto> seedResults = new ArrayList<>();
 	private String selectedPlotId = "";
 	private boolean scouting = false;
+	private boolean searchingSeeds = false;
 
 	public synchronized void onPlanningStarted(String prompt, String status) {
 		this.lastPrompt = prompt == null ? "" : prompt;
@@ -234,12 +237,38 @@ public final class AgentSessionState {
 		return List.copyOf(scoutPlots);
 	}
 
+	public synchronized void onSeedSearchStarted(String query) {
+		this.searchingSeeds = true;
+		this.seedResults.clear();
+		this.statusText = "Searching seeds for '" + query + "'...";
+	}
+
+	public synchronized void onSeedSearchResult(String status, boolean done, List<SeedEntryDto> results) {
+		this.searchingSeeds = !done;
+		if (results != null && !results.isEmpty()) {
+			this.seedResults.clear();
+			this.seedResults.addAll(results);
+		}
+		if (status != null && !status.isBlank()) {
+			this.statusText = status;
+		}
+	}
+
+	public synchronized boolean isSearchingSeeds() {
+		return searchingSeeds;
+	}
+
+	public synchronized List<SeedEntryDto> seedResultsSnapshot() {
+		return List.copyOf(seedResults);
+	}
+
 	public synchronized void reset() {
 		this.activePlanId = null;
 		this.planName = "";
 		this.planJson = "";
 		this.planning = false;
 		this.scouting = false;
+		this.searchingSeeds = false;
 		this.previewReady = false;
 		this.building = false;
 		this.blocksPlaced = 0;
@@ -249,6 +278,7 @@ public final class AgentSessionState {
 		this.statusText = "Enter a house description to plan.";
 		this.steps.clear();
 		this.scoutPlots.clear();
+		this.seedResults.clear();
 	}
 
 	public synchronized String lastPrompt() {

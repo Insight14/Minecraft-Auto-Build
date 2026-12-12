@@ -12,6 +12,8 @@ import dev.you.aibuilder.net.AiBuilderPackets.PlotInfo;
 import dev.you.aibuilder.net.AiBuilderPackets.RecompilePlanPayload;
 import dev.you.aibuilder.net.AiBuilderPackets.ScoutRequestPayload;
 import dev.you.aibuilder.net.AiBuilderPackets.ScoutResultPayload;
+import dev.you.aibuilder.net.AiBuilderPackets.SeedResultPayload;
+import dev.you.aibuilder.net.AiBuilderPackets.SeedSearchRequestPayload;
 import dev.you.aibuilder.net.AiBuilderPackets.UndoRequestPayload;
 import dev.you.aibuilder.place.BlockCoord;
 import dev.you.aibuilder.place.Placement;
@@ -103,6 +105,10 @@ public class AiBuilderClient implements ClientModInitializer {
 		ClientPlayNetworking.registerGlobalReceiver(ScoutResultPayload.TYPE, (payload, context) ->
 				context.client().execute(() -> handleScoutResult(payload)));
 
+		ClientPlayNetworking.registerGlobalReceiver(SeedResultPayload.TYPE, (payload, context) ->
+				context.client().execute(() -> SESSION_STATE.onSeedSearchResult(
+						payload.statusText(), payload.done(), payload.results())));
+
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
 			SESSION_STATE.reset();
 			WORLD_GHOST_RENDERER.clear();
@@ -144,6 +150,11 @@ public class AiBuilderClient implements ClientModInitializer {
 	public static void requestScout(int radius) {
 		SESSION_STATE.onScoutStarted(radius);
 		ClientPlayNetworking.send(new ScoutRequestPayload(radius));
+	}
+
+	public static void requestSeedSearch(String query) {
+		SESSION_STATE.onSeedSearchStarted(query);
+		ClientPlayNetworking.send(new SeedSearchRequestPayload(query, 200_000L));
 	}
 
 	private static void handleScoutResult(ScoutResultPayload payload) {

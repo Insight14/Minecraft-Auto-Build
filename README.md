@@ -14,7 +14,7 @@
 
 A Fabric mod that uses a **local LLM** to design, place, and autocomplete builds in Minecraft Java Edition. Tell it what you want, let it find a good spot, or just start building and let it finish the repetitive parts for you.
 
-> **Status:** active development. The full build specification lives in `docs/`. Milestones 0–5 are implemented; scouting, seed finder, and autocomplete are next.
+> **Status:** active development. The full build specification lives in `docs/`. Milestones 0–7 are implemented; build-assist autocomplete and final polish are next.
 
 <p align="center">
   <img src="assets/preview.jpg" alt="Minecraft AI Builder overview" width="100%">
@@ -109,7 +109,7 @@ Make sure Ollama is running (`ollama serve`) before using AI features.
 - [x] 4. Local LLM planner with template fallback
 - [x] 5. Agent screen with live step progress
 - [x] 6. Site scouting and terrain adaptation
-- [ ] 7. Seed finder
+- [x] 7. Seed finder
 - [ ] 8. Autocomplete, rule-based tier
 - [ ] 9. Autocomplete, LLM intent tier
 - [ ] 10. Polish and performance pass

@@ -1,5 +1,23 @@
 # Progress Log
 
+## Milestone 7 — Seed finder
+- **Date**: 2026-12-11
+- **What was done**:
+  - Cloned Cubiomes (`MC_1_21_1`) into `tools/cubiomes-cli/cubiomes` and implemented multi-threaded C CLI `tools/cubiomes-cli/main.c` + `Makefile` per Section 11.1 contract (`--mc`, `--start`, `--count`, `--query`, `--threads`, streaming JSON lines on stdout, `{"error":"..."}` on stderr, early 48-bit structure pre-filtering, `estimateSpawn`, `isViableStructurePos`, stronghold & biome lookup, diversity/closeness scoring).
+  - Implemented pure-Java `dev.you.aibuilder.seed`: `SeedResult`, `SeedQueryValidator` (known structures/biomes validation + pinned `1.21.1` enforcement + keyword fallback parser), `SeedSearch` (subprocess streaming + `destroyForcibly()` cancellation), and `SeedSearchPipeline` (`parseSeedQuery` -> `cubiomes-cli` -> `explain` pitches).
+  - Added `SeedSearchRequestPayload` (C->S) and `SeedResultPayload` (S->C) in `AiBuilderPackets`, `/ai seeds <text>` (plus `/ai seeds cancel`) in `AiBuilderMod`, and `[Seeds]` + streamed seed results display in `AgentSessionState`, `AgentScreen`, and `AiBuilderClient`.
+  - Added JUnit 5 tests in `SeedQueryValidatorTest` and `SeedSearchTest` (real `cubiomes-cli` execution, unsupported version refusal, fallback pipeline).
+- **Deviations from spec**:
+  - Gitignored compiled binary/object files (`tools/cubiomes-cli/cubiomes-cli`, `*.o`, `*.a`) while tracking `main.c`, `Makefile`, and `cubiomes/` C sources so `make -C tools/cubiomes-cli` builds reproducibly on any machine.
+- **Verification**:
+  - `make -C tools/cubiomes-cli`: compiled cleanly with `-O3 -Wall -Wextra`; CLI benchmarked on `1.21.1` and verified `exit=1` error on unsupported version `99.9`.
+  - `./gradlew remapJar test --tests "*Test" --tests "!LiveOllamaIntegrationTest"`: all unit + `cubiomes-cli` subprocess tests and `remapJar` passed.
+  - `./gradlew runServer`: `ai seeds desert village near mountains within 500 blocks` parsed via `qwen2.5:7b` (`4.0s`), searched via `cubiomes-cli`, and returned 5 ranked `1.21.1` seeds with coordinates and LLM pitches (`11.5s` total).
+- **What is next**:
+  - **Milestone 8 (Autocomplete T1)**: Implement client-side `PlacementTracker` (`window` of 64 placements, active structure bounds), `Suggestion`, `ScopeLevel` (`COLUMN`, `ROW`, `LAYER`, `SECTION` with hard caps), `LinePredictor`, `PeriodicPredictor`, `StairRowPredictor`, `MirrorPredictor`, `FillPredictor`, `SuggestionEngine` (confidence >= 0.6, 50-100ms debounce), keybinds (`P`, `O`, `[`, `]`, `J`), and `SuggestionAcceptPayload` server re-validation + `BatchId` undo.
+- **Known issues**:
+  - None.
+
 ## Milestone 6 — Scouting
 - **Date**: 2026-12-11
 - **What was done**:
