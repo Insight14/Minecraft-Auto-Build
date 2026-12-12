@@ -39,6 +39,7 @@ public final class AiBuilderPackets {
 		PayloadTypeRegistry.playC2S().register(UndoRequestPayload.TYPE, UndoRequestPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playC2S().register(ScoutRequestPayload.TYPE, ScoutRequestPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playC2S().register(SeedSearchRequestPayload.TYPE, SeedSearchRequestPayload.STREAM_CODEC);
+		PayloadTypeRegistry.playC2S().register(SuggestionAcceptPayload.TYPE, SuggestionAcceptPayload.STREAM_CODEC);
 	}
 
 	public record PlanRequestPayload(
@@ -470,6 +471,53 @@ public final class AiBuilderPackets {
 						buf.readUtf()));
 			}
 			return new SeedResultPayload(mcVersion, statusText, done, List.copyOf(list));
+		}
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
+	public record SuggestionAcceptPayload(
+			String suggestionId,
+			String scopeName,
+			List<Placement> placements) implements CustomPacketPayload {
+		private static final int MAX_WIRE_PLACEMENTS = 256;
+
+		public static final Type<SuggestionAcceptPayload> TYPE =
+				new Type<>(ResourceLocation.fromNamespaceAndPath(AiBuilderMod.MOD_ID, "suggestion_accept"));
+
+		public static final StreamCodec<RegistryFriendlyByteBuf, SuggestionAcceptPayload> STREAM_CODEC =
+				CustomPacketPayload.codec(SuggestionAcceptPayload::write, SuggestionAcceptPayload::read);
+
+		private void write(RegistryFriendlyByteBuf buf) {
+			buf.writeUtf(suggestionId);
+			buf.writeUtf(scopeName);
+			int count = Math.min(MAX_WIRE_PLACEMENTS, placements.size());
+			buf.writeVarInt(count);
+			for (int i = 0; i < count; i++) {
+				Placement p = placements.get(i);
+				buf.writeInt(p.pos().x());
+				buf.writeInt(p.pos().y());
+				buf.writeInt(p.pos().z());
+				buf.writeUtf(p.stateSpec());
+			}
+		}
+
+		private static SuggestionAcceptPayload read(RegistryFriendlyByteBuf buf) {
+			String suggestionId = buf.readUtf();
+			String scopeName = buf.readUtf();
+			int count = Math.max(0, Math.min(MAX_WIRE_PLACEMENTS, buf.readVarInt()));
+			List<Placement> list = new ArrayList<>(count);
+			for (int i = 0; i < count; i++) {
+				int x = buf.readInt();
+				int y = buf.readInt();
+				int z = buf.readInt();
+				String stateSpec = buf.readUtf();
+				list.add(new Placement(new BlockCoord(x, y, z), stateSpec));
+			}
+			return new SuggestionAcceptPayload(suggestionId, scopeName, List.copyOf(list));
 		}
 
 		@Override

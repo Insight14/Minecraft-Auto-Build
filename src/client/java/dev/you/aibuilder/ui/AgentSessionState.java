@@ -71,6 +71,10 @@ public final class AgentSessionState {
 	private String selectedPlotId = "";
 	private boolean scouting = false;
 	private boolean searchingSeeds = false;
+	private boolean autocompleteEnabled = true;
+	private String autocompleteScope = "Section";
+	private String activeSuggestionLabel = "";
+	private long autocompleteNoticeTimestampMs = 0L;
 
 	public synchronized void onPlanningStarted(String prompt, String status) {
 		this.lastPrompt = prompt == null ? "" : prompt;
@@ -279,6 +283,40 @@ public final class AgentSessionState {
 		this.steps.clear();
 		this.scoutPlots.clear();
 		this.seedResults.clear();
+		this.activeSuggestionLabel = "";
+		this.autocompleteNoticeTimestampMs = 0L;
+	}
+
+	public synchronized void updateAutocomplete(
+			boolean enabled,
+			String scopeName,
+			String suggestionLabel,
+			boolean touchNoticeTimestamp) {
+		this.autocompleteEnabled = enabled;
+		this.autocompleteScope = scopeName == null ? "Section" : scopeName;
+		this.activeSuggestionLabel = suggestionLabel == null ? "" : suggestionLabel;
+		if (touchNoticeTimestamp) {
+			this.autocompleteNoticeTimestampMs = System.currentTimeMillis();
+		}
+	}
+
+	public synchronized boolean isAutocompleteEnabled() {
+		return autocompleteEnabled;
+	}
+
+	public synchronized String autocompleteScope() {
+		return autocompleteScope;
+	}
+
+	public synchronized String activeSuggestionLabel() {
+		return activeSuggestionLabel;
+	}
+
+	public synchronized boolean shouldShowAutocompleteHud(long nowMs) {
+		if (!activeSuggestionLabel.isEmpty()) {
+			return true;
+		}
+		return autocompleteNoticeTimestampMs > 0L && (nowMs - autocompleteNoticeTimestampMs) < 2500L;
 	}
 
 	public synchronized String lastPrompt() {

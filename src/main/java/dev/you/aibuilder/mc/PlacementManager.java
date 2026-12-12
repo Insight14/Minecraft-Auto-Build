@@ -23,6 +23,10 @@ import dev.you.aibuilder.plan.PlanSchema;
 import dev.you.aibuilder.plan.PlanValidator;
 import dev.you.aibuilder.plan.Roof;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.commands.arguments.blocks.BlockStateParser;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
@@ -31,6 +35,10 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+
+import java.util.Set;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -69,6 +77,74 @@ public final class PlacementManager {
 		List<Placement> placements = blueprint.toWorldPlacements(origin, facing);
 		queueFor(dimensionId).enqueue(batchId, dimensionId, placements);
 		return batchId;
+	}
+
+	private static final Set<String> DISALLOWED_SUGGESTION_BLOCKS = Set.of(
+			"minecraft:bedrock",
+			"minecraft:command_block",
+			"minecraft:chain_command_block",
+			"minecraft:repeating_command_block",
+			"minecraft:structure_block",
+			"minecraft:jigsaw",
+			"minecraft:barrier",
+			"minecraft:end_portal_frame",
+			"minecraft:spawner"
+	);
+	private static final double MAX_SUGGESTION_REACH_BLOCKS = 48.0;
+
+	public void handleAcceptSuggestion(ServerPlayer player, AiBuilderPackets.SuggestionAcceptPayload payload) {
+		if (player == null || player.isSpectator()) {
+			return;
+		}
+		int scopeCap = switch (payload.scopeName() == null ? "" : payload.scopeName().toUpperCase()) {
+			case "COLUMN" -> 16;
+			case "ROW" -> 24;
+			case "LAYER" -> 64;
+			default -> 160;
+		};
+		ServerLevel level = player.serverLevel();
+		HolderLookup<Block> blockLookup = level.registryAccess().lookupOrThrow(Registries.BLOCK);
+		double maxDistSq = MAX_SUGGESTION_REACH_BLOCKS * MAX_SUGGESTION_REACH_BLOCKS;
+
+		List<Placement> accepted = new ArrayList<>();
+		for (Placement p : payload.placements()) {
+			if (accepted.size() >= scopeCap) {
+				break;
+			}
+			BlockCoord coord = p.pos();
+			BlockPos mcPos = new BlockPos(coord.x(), coord.y(), coord.z());
+			if (level.isOutsideBuildHeight(mcPos) || !level.isLoaded(mcPos)) {
+				continue;
+			}
+			double distSq = mcPos.distToCenterSqr(player.getX(), player.getY(), player.getZ());
+			if (distSq > maxDistSq) {
+				continue;
+			}
+			BlockState existing = level.getBlockState(mcPos);
+			if (!existing.isAir() && !existing.canBeReplaced()) {
+				continue;
+			}
+			try {
+				BlockState parsed = BlockStateParser.parseForBlock(blockLookup, p.stateSpec(), false).blockState();
+				if (parsed.isAir()) {
+					continue;
+				}
+				String blockKey = BuiltInRegistries.BLOCK.getKey(parsed.getBlock()).toString();
+				if (DISALLOWED_SUGGESTION_BLOCKS.contains(blockKey)) {
+					continue;
+				}
+			} catch (Exception e) {
+				continue;
+			}
+			accepted.add(p);
+		}
+
+		if (accepted.isEmpty()) {
+			return;
+		}
+		String dimensionId = dimensionId(level);
+		BatchId batchId = BatchId.next("autocomplete");
+		queueFor(dimensionId).enqueue(batchId, dimensionId, accepted);
 	}
 
 	public PendingPreview sendDebugHousePreview(ServerPlayer player, BlockCoord origin) {

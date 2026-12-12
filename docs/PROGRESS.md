@@ -1,5 +1,24 @@
 # Progress Log
 
+## Milestone 8 — Autocomplete T1
+- **Date**: 2026-12-11
+- **What was done**:
+  - Implemented pure-Java `dev.you.aibuilder.track` package: `PlacedBlock`, `ScopeLevel` (`COLUMN<=16`, `ROW<=24`, `LAYER<=64`, `SECTION<=160` + `ScopeCaps` truncation), `Suggestion`, `WorldQuery`, `PlacementTracker` (64-block sliding window, 5-minute active `StructureBounds`, compact 3D `RecentBlocks` snapshot), and `SuggestionEngine` (`80ms` debounce, `>= 0.6` confidence filter, look/distance/break/solid/protected/build-height safety guards).
+  - Implemented all 5 Tier-1 rule-based predictors in `dev.you.aibuilder.track.predictors`: `BlockStateUtil`, `LinePredictor` (horizontal rows & vertical columns), `PeriodicPredictor` (constant-stride posts/beams/windows), `StairRowPredictor` (diagonal roof slope to ridge + `ROW`/`SECTION` scope toggle), `MirrorPredictor` (center-axis reflection + directional property flip), and `FillPredictor` (enclosed planar BFS fill for floors/walls with corner-closing diagonal seed support).
+  - Added `SuggestionAcceptPayload` (`C->S`) in `AiBuilderPackets` with server-side validation in `PlacementManager.handleAcceptSuggestion` (scope cap, reach distance, build height, loaded chunk, non-admin block allowlist, replaceable cell re-check, and `BatchId`/`UndoStack` integration so `U` / `/ai undo` reverses autocomplete batches).
+  - Added `ClientWorldQuery`, `UseBlockCallback` + `AttackBlockCallback` placement/break watches, autocomplete ghost rendering (`GhostOwner.SUGGESTION`) in `AiBuilderClient`, bottom suggestion/scope pill in `ProgressHud` / `AgentSessionState`, and keybinds `P` (Accept), `O` (Dismiss), `[` / `]` (Shrink/Grow Scope), `J` (Toggle) in `en_us.json`.
+  - Added `PlacementTrackerTest` and `PredictorsAndEngineTest` (45 unit tests total across all non-LLM JUnit suites).
+- **Deviations from spec**:
+  - None; Tier-2 LLM `IntentInferer` and ambiguity bias wiring remain for Milestone 9 as planned.
+- **Verification**:
+  - `./gradlew remapJar test --tests "*Test" --tests "!LiveOllamaIntegrationTest"`: all unit tests passed (`0` failures, `0` skipped) and `remapJar` succeeded.
+  - `./gradlew runClient`: launched Minecraft `1.21.1` client (`CLIENT_INIT_OK=True`), verified common/server & client initialization, 72 palette blocks, keybinds, HUD, and packet registration cleanly.
+- **What is next**:
+  - **Milestone 9 (Autocomplete T2)**: Implement `IntentInferer` (async idle trigger after ~1s post-burst, 16x12x16 3D grid encoding from `PlacementTracker.snapshot`, cache keyed by structure bounds, `OllamaBackend.inferIntent` 20s timeout, predictor confidence bias, stale-result discard).
+  - **Planned feature (before/with Milestone 10)**: Deterministic/LLM **Build Uniqueness** (>= 10–20% variation across executions at identical seed & coordinates via prompt entropy + architectural style/detail/wing/porch/chimney/window-rhythm variation seeds + automated block-diff test).
+- **Known issues**:
+  - Live interactive keyboard playtesting (`P`/`O`/`[`/`]`/`J` while placing blocks in a singleplayer world) requires manual GUI testing.
+
 ## Milestone 7 — Seed finder
 - **Date**: 2026-12-11
 - **What was done**:

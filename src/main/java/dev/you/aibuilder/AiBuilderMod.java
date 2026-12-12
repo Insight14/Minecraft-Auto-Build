@@ -110,6 +110,9 @@ public class AiBuilderMod implements ModInitializer {
 					ServerPlayer player = context.player();
 					startAsyncSeedSearch(player.createCommandSourceStack(), player, payload.queryText(), payload.count());
 				});
+		ServerPlayNetworking.registerGlobalReceiver(
+				AiBuilderPackets.SuggestionAcceptPayload.TYPE,
+				(payload, context) -> PLACEMENT_MANAGER.handleAcceptSuggestion(context.player(), payload));
 
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
 			java.util.UUID pid = handler.getPlayer().getUUID();

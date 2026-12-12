@@ -1,5 +1,10 @@
 {
   "category.aibuilder": "Minecraft AI Builder",
   "key.aibuilder.open_agent": "Open AI Agent UI",
-  "key.aibuilder.undo": "Undo Last AI Build"
+  "key.aibuilder.undo": "Undo Last AI Build",
+  "key.aibuilder.accept_suggestion": "Accept Autocomplete Suggestion",
+  "key.aibuilder.dismiss_suggestion": "Dismiss Autocomplete Suggestion",
+  "key.aibuilder.shrink_scope": "Shrink Autocomplete Scope",
+  "key.aibuilder.grow_scope": "Grow Autocomplete Scope",
+  "key.aibuilder.toggle_autocomplete": "Toggle Autocomplete"
 }

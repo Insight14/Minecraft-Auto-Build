@@ -28,7 +28,11 @@ public final class ProgressHud {
 		if (mc.player == null || mc.options.hideGui || mc.screen instanceof AgentScreen) {
 			return;
 		}
-		if (!state.shouldShowHud(System.currentTimeMillis())) {
+		long nowMs = System.currentTimeMillis();
+		if (state.shouldShowAutocompleteHud(nowMs)) {
+			renderAutocompletePill(g, mc);
+		}
+		if (!state.shouldShowHud(nowMs)) {
 			return;
 		}
 
@@ -74,5 +78,32 @@ public final class ProgressHud {
 			g.drawString(font, font.plainSubstrByWidth(line, width - 12), x + 6, stepY, color, false);
 			stepY += 11;
 		}
+	}
+
+	private void renderAutocompletePill(GuiGraphics g, Minecraft mc) {
+		Font font = mc.font;
+		String label = state.activeSuggestionLabel();
+		String text;
+		int borderColor;
+		int textColor;
+		if (!label.isEmpty()) {
+			text = String.format("[P] %s  [O] Dismiss  [[ / ]]: %s", label, state.autocompleteScope());
+			borderColor = 0xFF55D47A;
+			textColor = 0xFFE8FFF0;
+		} else {
+			text = String.format("Autocomplete: %s  (Scope: %s)",
+					state.isAutocompleteEnabled() ? "ON" : "OFF", state.autocompleteScope());
+			borderColor = state.isAutocompleteEnabled() ? 0xFF4CA8FF : 0xFF8C95A6;
+			textColor = 0xFFD9E1EE;
+		}
+		int maxW = Math.min(340, g.guiWidth() - 24);
+		String clipped = font.plainSubstrByWidth(text, maxW - 12);
+		int boxW = font.width(clipped) + 12;
+		int boxH = 16;
+		int x = (g.guiWidth() - boxW) / 2;
+		int y = g.guiHeight() - 56;
+		g.fill(x, y, x + boxW, y + boxH, 0xC4141820);
+		g.renderOutline(x, y, boxW, boxH, borderColor);
+		g.drawString(font, clipped, x + 6, y + 4, textColor, false);
 	}
 }
