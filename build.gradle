@@ -54,6 +54,13 @@ java {
 	targetCompatibility = JavaVersion.VERSION_21
 }
 
+sourceSets {
+	test {
+		compileClasspath += sourceSets.client.output
+		runtimeClasspath += sourceSets.client.output
+	}
+}
+
 test {
 	useJUnitPlatform()
 }

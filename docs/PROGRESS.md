@@ -1,5 +1,24 @@
 # Progress Log
 
+## Milestone 2 — Ghost preview
+- **Date**: 2026-12-11
+- **What was done**:
+  - Defined Fabric `CustomPacketPayload` codecs & registry in `dev.you.aibuilder.net.AiBuilderPackets`: `PlanPreviewPayload` (S->C), `ClearPreviewPayload` (S->C), `ConfirmBuildPayload` (C->S), and `CancelBuildPayload` (C->S).
+  - Added pure-Java `PendingPreviewStore` in `dev.you.aibuilder.place` and wired `/ai preview`, `ConfirmBuildPayload`, and `CancelBuildPayload` handlers in `PlacementManager` and `AiBuilderMod`.
+  - Isolated ghost rendering behind `GhostRenderer` interface in `dev.you.aibuilder.render`, backed by `GhostSet`, `GhostBounds`, `GhostEntry`, `GhostOwner`, `GhostTint`, `GhostCuller` (16x16x16 spatial bucketing + distance culling), and `WorldGhostRenderer` (batched static `VertexBuffer` VBOs per bucket, frustum + 64-block distance culling, full-bright green translucent tint for empty/replaceable targets, red/orange tint for replacements/clearing, polygon offset + slight scale to avoid z-fighting, thin bounding-box outline, and instant clear).
+  - Registered client receivers, `/aiconfirm` and `/aicancel` client commands, and clickable `[Confirm Build]` / `[Cancel]` chat actions in `AiBuilderClient`.
+  - Updated `build.gradle` test classpath to include `sourceSets.client.output` and added `PendingPreviewStoreTest` and `GhostSetAndCullerTest`.
+- **Deviations from spec**:
+  - Added `/ai preview` alongside Milestone 1's `/ai test` plus client commands `/aiconfirm` and `/aicancel` (wired to clickable chat links) to drive `ConfirmBuildPayload` / `CancelBuildPayload` before Milestone 5's `AgentScreen` exists.
+- **Verification**:
+  - `./gradlew build --rerun-tasks`: compiled `main`, `client`, and `test`, passed all 10 JUnit 5 tests, and packaged `remapJar`.
+  - `./gradlew runClient`: launched Minecraft `1.21.1` client and verified both entrypoints, networking payload registration, and `WorldGhostRenderer` registration loaded without errors.
+  - Note: visual in-world rendering of `/ai preview`, `[Confirm Build]`, and `[Cancel]` in a live singleplayer session requires interactive GUI playtesting.
+- **What is next**:
+  - **Milestone 3 (DSL + compiler)**: Implement `plan/` records (`BuildPlan`, `Footprint`, `Foundation`, `Floor`, `Roof`, `Opening`), `PlanSchema`, `PlanValidator`, `resources/palettes.json`, `compile/` (`PlanCompiler`, `Walls`, `Openings`, `Interior`, `RoofGenerators` including gable/hip/shed/flat, `Step`, `Blueprint`), and comprehensive JUnit + golden tests.
+- **Known issues**:
+  - None.
+
 ## Milestone 1 — Placement core
 - **Date**: 2026-12-11
 - **What was done**:

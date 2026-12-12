@@ -3,14 +3,18 @@ package dev.you.aibuilder;
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.context.CommandContext;
 import dev.you.aibuilder.mc.PlacementManager;
+import dev.you.aibuilder.net.AiBuilderPackets;
 import dev.you.aibuilder.place.BatchId;
 import dev.you.aibuilder.place.BlockCoord;
 import dev.you.aibuilder.place.DebugHouse;
+import dev.you.aibuilder.place.PendingPreviewStore.PendingPreview;
 import dev.you.aibuilder.place.UndoStack;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
@@ -31,12 +35,25 @@ public class AiBuilderMod implements ModInitializer {
 
 	@Override
 	public void onInitialize() {
+		AiBuilderPackets.registerTypes();
+
+		ServerPlayNetworking.registerGlobalReceiver(
+				AiBuilderPackets.ConfirmBuildPayload.TYPE,
+				(payload, context) -> PLACEMENT_MANAGER.handleConfirmBuild(context.player(), payload.planId()));
+		ServerPlayNetworking.registerGlobalReceiver(
+				AiBuilderPackets.CancelBuildPayload.TYPE,
+				(payload, context) -> PLACEMENT_MANAGER.handleCancelBuild(context.player(), payload.planId()));
+
+		ServerPlayConnectionEvents.DISCONNECT.register(
+				(handler, server) -> PLACEMENT_MANAGER.clearPlayerPreview(handler.getPlayer().getUUID()));
 		ServerTickEvents.END_WORLD_TICK.register(PLACEMENT_MANAGER::onEndWorldTick);
 		ServerLifecycleEvents.SERVER_STOPPED.register(server -> PLACEMENT_MANAGER.reset());
+
 		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
 				dispatcher.register(Commands.literal("ai")
 						.requires(AiBuilderMod::canUseBuilder)
 						.then(Commands.literal("test").executes(AiBuilderMod::handleTestCommand))
+						.then(Commands.literal("preview").executes(AiBuilderMod::handlePreviewCommand))
 						.then(Commands.literal("undo").executes(AiBuilderMod::handleUndoCommand))));
 		LOGGER.info("Minecraft AI Builder initialized (common/server).");
 	}
@@ -59,6 +76,24 @@ public class AiBuilderMod implements ModInitializer {
 				() -> Component.literal(String.format(
 						"Queued debug house (%d blocks) at (%d, %d, %d) [%s]",
 						count, origin.x(), origin.y(), origin.z(), batchId.id())),
+				false);
+		return Command.SINGLE_SUCCESS;
+	}
+
+	private static int handlePreviewCommand(CommandContext<CommandSourceStack> ctx) {
+		CommandSourceStack source = ctx.getSource();
+		ServerPlayer player = source.getPlayer();
+		if (player == null) {
+			source.sendFailure(Component.literal("Preview requires a player client; use /ai test for server console placement."));
+			return 0;
+		}
+		ServerLevel level = source.getLevel();
+		BlockCoord origin = computeDebugHouseOrigin(source, level);
+		PendingPreview preview = PLACEMENT_MANAGER.sendDebugHousePreview(player, origin);
+		source.sendSuccess(
+				() -> Component.literal(String.format(
+						"Sent ghost preview %s (%d blocks) at (%d, %d, %d)",
+						preview.planId(), preview.relativePlacements().size(), origin.x(), origin.y(), origin.z())),
 				false);
 		return Command.SINGLE_SUCCESS;
 	}

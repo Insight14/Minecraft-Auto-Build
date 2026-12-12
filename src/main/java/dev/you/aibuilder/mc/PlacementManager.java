@@ -1,31 +1,42 @@
 package dev.you.aibuilder.mc;
 
 import dev.you.aibuilder.AiBuilderMod;
+import dev.you.aibuilder.net.AiBuilderPackets;
 import dev.you.aibuilder.place.BatchId;
 import dev.you.aibuilder.place.BlockCoord;
 import dev.you.aibuilder.place.DebugHouse;
+import dev.you.aibuilder.place.PendingPreviewStore;
+import dev.you.aibuilder.place.PendingPreviewStore.PendingPreview;
+import dev.you.aibuilder.place.PendingPreviewStore.StepSummary;
 import dev.you.aibuilder.place.Placement;
 import dev.you.aibuilder.place.PlacementQueue;
 import dev.you.aibuilder.place.UndoStack;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Coordinates per-dimension {@link PlacementQueue}s and the shared {@link UndoStack} on the server.
+ * Coordinates per-dimension {@link PlacementQueue}s, the shared {@link UndoStack}, and pending previews.
  */
 public final class PlacementManager {
 	private final UndoStack undoStack = new UndoStack();
+	private final PendingPreviewStore pendingPreviews = new PendingPreviewStore();
 	private final Map<String, PlacementQueue> queuesByDimension = new HashMap<>();
 	private final Map<ServerLevel, ServerWorldBlockAccess> worldAdapters = new HashMap<>();
+	private final AtomicLong planSequence = new AtomicLong(1L);
 
 	public BatchId enqueueDebugHouse(ServerLevel level, BlockCoord origin) {
 		String dimensionId = dimensionId(level);
@@ -33,6 +44,53 @@ public final class PlacementManager {
 		List<Placement> placements = DebugHouse.generate(origin);
 		queueFor(dimensionId).enqueue(batchId, dimensionId, placements);
 		return batchId;
+	}
+
+	public PendingPreview sendDebugHousePreview(ServerPlayer player, BlockCoord origin) {
+		ServerLevel level = player.serverLevel();
+		String dimensionId = dimensionId(level);
+		String planId = "plan-" + planSequence.getAndIncrement();
+		List<Placement> relative = DebugHouse.generate(new BlockCoord(0, 0, 0));
+		List<StepSummary> steps = List.of(new StepSummary("Debug cottage", relative.size()));
+		PendingPreview preview = new PendingPreview(planId, dimensionId, origin, relative, steps);
+		pendingPreviews.put(player.getUUID(), preview);
+		ServerPlayNetworking.send(player, new AiBuilderPackets.PlanPreviewPayload(planId, origin, relative, steps));
+		return preview;
+	}
+
+	public void handleConfirmBuild(ServerPlayer player, String planId) {
+		Optional<PendingPreview> opt = pendingPreviews.takeMatching(player.getUUID(), planId);
+		if (opt.isEmpty()) {
+			player.sendSystemMessage(Component.literal("No matching preview to confirm (" + planId + ")."));
+			ServerPlayNetworking.send(player, new AiBuilderPackets.ClearPreviewPayload(planId));
+			return;
+		}
+		PendingPreview preview = opt.get();
+		ServerLevel targetLevel = resolveLevel(player.server, preview.dimensionId());
+		if (targetLevel == null) {
+			player.sendSystemMessage(Component.literal("Target dimension is no longer loaded."));
+			ServerPlayNetworking.send(player, new AiBuilderPackets.ClearPreviewPayload(preview.planId()));
+			return;
+		}
+		List<Placement> absolute = preview.absolutePlacements();
+		BatchId batchId = BatchId.next(preview.planId());
+		queueFor(preview.dimensionId()).enqueue(batchId, preview.dimensionId(), absolute);
+		ServerPlayNetworking.send(player, new AiBuilderPackets.ClearPreviewPayload(preview.planId()));
+		player.sendSystemMessage(Component.literal(String.format(
+				"Confirmed %s (%d blocks queued as %s).",
+				preview.planId(), absolute.size(), batchId.id())));
+	}
+
+	public void handleCancelBuild(ServerPlayer player, String planId) {
+		Optional<PendingPreview> opt = pendingPreviews.takeMatching(player.getUUID(), planId);
+		ServerPlayNetworking.send(player, new AiBuilderPackets.ClearPreviewPayload(planId));
+		if (opt.isPresent()) {
+			player.sendSystemMessage(Component.literal("Cancelled preview " + opt.get().planId() + "."));
+		}
+	}
+
+	public void clearPlayerPreview(UUID playerId) {
+		pendingPreviews.clearPlayer(playerId);
 	}
 
 	public int queuedCount(ServerLevel level) {
@@ -76,6 +134,7 @@ public final class PlacementManager {
 		queuesByDimension.values().forEach(PlacementQueue::clear);
 		queuesByDimension.clear();
 		worldAdapters.clear();
+		pendingPreviews.clearAll();
 		undoStack.clear();
 	}
 
