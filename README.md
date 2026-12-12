@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/banner.svg" alt="Minecraft AI Builder: Describe it. Scout it. Build it." width="100%">
+  <img src="assets/banner.png" alt="Minecraft AI Builder: Describe it. Scout it. Build it." width="100%">
 </p>
 
 <p align="center">
@@ -17,7 +17,7 @@ A Fabric mod that uses a **local LLM** to design, place, and autocomplete builds
 > **Status:** active development. Placement, ghost preview, build planning, local Ollama planning, and the agent UI are implemented. Scouting and seed discovery are the next milestones.
 
 <p align="center">
-  <img src="assets/preview.svg" alt="Minecraft AI Builder in-game planning preview" width="100%">
+  <img src="assets/preview.png" alt="Minecraft AI Builder in-game planning preview" width="100%">
 </p>
 
 ## Features
