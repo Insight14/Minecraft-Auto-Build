@@ -1,5 +1,21 @@
 # Progress Log
 
+## Milestone 4 — LLM planner
+- **Date**: 2026-12-11
+- **What was done**:
+  - Implemented `dev.you.aibuilder.llm`: `PlannerBackend` interface, `PlannerException`, `SiteContext`, `BuildIntent`, `SeedQuery`, `RecentBlocks`, `Prompts` (with `PLANNER_SYSTEM` + 3 few-shot examples, `INTENT_SYSTEM`, `SEEDQUERY_SYSTEM`, `EXPLAIN_SYSTEM`), `OllamaBackend` (`java.net.http.HttpClient`, JSON-schema `format` structured output, `temperature: 0.3`, `num_ctx: 8192`, timeouts, friendly connection-refused errors), `TemplateFallback` (nearest template selection + plot/palette/opening scaling), `LlmLog` (`logs/aibuilder.log` summary/timing writer), and `PlanPipeline` (plan -> validate -> 1 correction retry -> scaled template fallback).
+  - Wired async `/ai build <description>` (runs `PlanPipeline` off the game thread via daemon `aibuilder-llm-*` worker pool, returns via `server.execute(...)`, sends `PlanPreviewPayload` to player clients or enqueues directly from server console) and `/ai debug` (toggles debug mode and dumps last plan JSON + validation output) in `AiBuilderMod`.
+  - Added JUnit 5 tests (`TemplateFallbackTest`, `PlanPipelineTest` with mock HTTP server + connection-refused test) and live Ollama integration test (`LiveOllamaIntegrationTest`).
+- **Deviations from spec**:
+  - None; full site scouting (`SiteSampler` / `SiteScorer`) comes in Milestone 6, so Milestone 4 populates `SiteContext` from a lightweight 9-point heightmap/biome/time-of-day check around the target plot.
+- **Verification**:
+  - `./gradlew build --rerun-tasks`: passed all unit tests plus `LiveOllamaIntegrationTest` (`3/3` prompts — `cozy cabin`, `desert house with courtyard`, `small medieval watchtower` — passed `LLM_FIRST_TRY` in ~18-20s with `qwen2.5:7b`).
+  - `./gradlew runServer`: `ai build cozy cabin` planned `'Cozy Mangrove Cabin'` (`LLM_FIRST_TRY` in `15.7s`), compiled & built 1,145 blocks, logged to `run/logs/aibuilder.log`, dumped JSON/validation via `ai debug`, and restored 823 modified blocks via `ai undo`.
+- **What is next**:
+  - **Milestone 5 (Agent UI)**: Inspect Minecraft `Screen` / `EditBox` / `Button` / `GuiGraphics` APIs; add `AgentScreen` (key `K` or `/ai` client screen), streaming step progress packets (`BuildProgressPayload`: `STEP_STARTED`, `STEP_DONE`, `STEP_FAILED`, `BUILD_DONE`, `BUILD_CANCELLED`), live progress HUD, and quick plan JSON field edits + recompile without calling the LLM again.
+- **Known issues**:
+  - Cold/first `qwen2.5:7b` calls with `num_ctx=8192` take ~15-20s on this 16 GB machine (just over the 15s typical target; configurable via `numCtx` in Milestone 10).
+
 ## Milestone 3 — DSL + compiler
 - **Date**: 2026-12-11
 - **What was done**:

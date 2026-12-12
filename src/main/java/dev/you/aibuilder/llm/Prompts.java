@@ -1,0 +1,160 @@
+package dev.you.aibuilder.llm;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+
+/**
+ * System prompts, few-shot examples, and auxiliary JSON schemas for LLM tasks.
+ */
+public final class Prompts {
+	public static final String PLANNER_SYSTEM = """
+			You are an architecture planner for a Minecraft building tool. Output ONLY JSON matching the schema.
+			Rules:
+			- Choose footprint sizes that fit the plot (width <= plot.width - 2 and depth <= plot.depth - 2, each in [5, 31], odd sizes preferred).
+			- Use ONLY block ids from the provided palette lists (without "minecraft:" prefix or with it, e.g. "spruce_planks").
+			- Never use *_stairs for walls, corners, floors, or foundation; stairs are ONLY for roof.block.
+			- Prefer simple, symmetric designs with 1 to 4 floors (height 3..6 each, total <= 24).
+			- Always include at least one "door" opening on a ground-floor wall (north/south/east/west).
+			- Opening count per wall must be <= wallLength / 3. Windows need wallLength >= 5.
+			- Gable roofs MUST have ridgeAxis along the longer side ("x" if width > depth, "z" if depth > width, or "auto").
+			- Overhang must be in 0..2.
+			- Interior items must come from: ["bed","crafting_table","furnace","chest","table","lantern","torch","bookshelf","barrel","anvil","carpet"].
+			- Do not output block coordinates.
+
+			Few-shot examples:
+
+			Example 1 input:
+			{"biome":"taiga","terrain":"gentle_hill","plot":{"width":13,"depth":11,"slope":2},"nearby":["river:30m S"],"timeOfDay":"day","palette":{"wall":["spruce_planks","stripped_spruce_log"],"roof":"spruce_stairs","foundation":"cobblestone"},"userRequest":"cozy cabin"}
+			Example 1 output:
+			{"name":"Cozy Taiga Cabin","style":"rustic","footprint":{"width":11,"depth":9},"foundation":{"block":"cobblestone","depth":2,"stilts":false},"floors":[{"height":4,"wallBlock":"spruce_planks","cornerBlock":"stripped_spruce_log","floorBlock":"spruce_planks"}],"roof":{"style":"gable","block":"spruce_stairs","overhang":1,"ridgeAxis":"x"},"openings":[{"type":"door","wall":"south","count":1},{"type":"window","wall":"south","count":2},{"type":"window","wall":"north","count":2},{"type":"window","wall":"east","count":2},{"type":"window","wall":"west","count":2}],"interior":["bed","crafting_table","furnace","chest","lantern"]}
+
+			Example 2 input:
+			{"biome":"desert","terrain":"plains","plot":{"width":15,"depth":13,"slope":1},"nearby":["village:80m E"],"timeOfDay":"day","palette":{"wall":["smooth_sandstone","chiseled_sandstone"],"roof":"sandstone_stairs","foundation":"sandstone"},"userRequest":"desert courtyard house"}
+			Example 2 output:
+			{"name":"Sandstone Courtyard Home","style":"rustic","footprint":{"width":11,"depth":11},"foundation":{"block":"sandstone","depth":1,"stilts":false},"floors":[{"height":4,"wallBlock":"smooth_sandstone","cornerBlock":"chiseled_sandstone","floorBlock":"smooth_sandstone"}],"roof":{"style":"flat","block":"sandstone_stairs","overhang":1,"ridgeAxis":"auto"},"openings":[{"type":"door","wall":"south","count":1},{"type":"window","wall":"north","count":2},{"type":"window","wall":"east","count":2},{"type":"window","wall":"west","count":2}],"interior":["bed","crafting_table","furnace","chest","carpet","lantern"]}
+
+			Example 3 input:
+			{"biome":"plains","terrain":"hill","plot":{"width":11,"depth":11,"slope":4},"nearby":[],"timeOfDay":"night","palette":{"wall":["stone_bricks","polished_andesite"],"roof":"deepslate_tile_stairs","foundation":"stone"},"userRequest":"small medieval watchtower"}
+			Example 3 output:
+			{"name":"Hilltop Watchtower","style":"medieval","footprint":{"width":7,"depth":7},"foundation":{"block":"stone","depth":2,"stilts":false},"floors":[{"height":4,"wallBlock":"stone_bricks","cornerBlock":"polished_andesite","floorBlock":"stone_bricks"},{"height":4,"wallBlock":"stone_bricks","cornerBlock":"polished_andesite","floorBlock":"stone_bricks"},{"height":4,"wallBlock":"stone_bricks","cornerBlock":"polished_andesite","floorBlock":"stone_bricks"}],"roof":{"style":"flat","block":"deepslate_tile_stairs","overhang":0,"ridgeAxis":"auto"},"openings":[{"type":"door","wall":"south","count":1},{"type":"window","wall":"north","count":1},{"type":"window","wall":"east","count":1},{"type":"window","wall":"west","count":1}],"interior":["chest","crafting_table","anvil","lantern"]}
+			""";
+
+	public static final String INTENT_SYSTEM = """
+			You see a small 3D grid of recently placed Minecraft blocks (layers listed bottom to top, '.' = air).
+			Classify what the player is building: one of wall, column, floor, roof_gable, roof_hip, tower, fence, stairs, other.
+			Return ONLY JSON matching the schema: {kind, axis, estimatedLength, estimatedWidth, confidence}.
+			""";
+
+	public static final String SEEDQUERY_SYSTEM = """
+			Convert the Minecraft world seed request into JSON matching the schema:
+			{version, needs:[{type, biome, maxDistFromSpawn}], preferences:[...]}.
+			Valid need types: village, biome, outpost, stronghold, ruined_portal, monument, mansion, swamp_hut, desert_pyramid, jungle_temple.
+			Output ONLY JSON.
+			""";
+
+	public static final String EXPLAIN_SYSTEM =
+			"You are a concise Minecraft building & seed assistant. Reply in 1-3 short plain sentences.";
+
+	private Prompts() {
+	}
+
+	public static JsonObject intentSchema() {
+		JsonObject obj = new JsonObject();
+		obj.addProperty("type", "object");
+		obj.addProperty("additionalProperties", false);
+		JsonObject props = new JsonObject();
+		props.add("kind", enumProp("wall", "column", "floor", "roof_gable", "roof_hip", "tower", "fence", "stairs", "other"));
+		props.add("axis", enumProp("x", "y", "z", "none"));
+		props.add("estimatedLength", intProp(1, 64));
+		props.add("estimatedWidth", intProp(1, 64));
+		JsonObject conf = new JsonObject();
+		conf.addProperty("type", "number");
+		conf.addProperty("minimum", 0.0);
+		conf.addProperty("maximum", 1.0);
+		props.add("confidence", conf);
+		obj.add("properties", props);
+		obj.add("required", arr("kind", "axis", "estimatedLength", "estimatedWidth", "confidence"));
+		return obj;
+	}
+
+	public static JsonObject seedQuerySchema() {
+		JsonObject obj = new JsonObject();
+		obj.addProperty("type", "object");
+		obj.addProperty("additionalProperties", false);
+
+		JsonObject need = new JsonObject();
+		need.addProperty("type", "object");
+		need.addProperty("additionalProperties", false);
+		JsonObject needProps = new JsonObject();
+		needProps.add("type", strProp());
+		needProps.add("biome", nullableStrProp());
+		needProps.add("maxDistFromSpawn", nullableIntProp(0, 10000));
+		need.add("properties", needProps);
+		need.add("required", arr("type"));
+
+		JsonObject needsArr = new JsonObject();
+		needsArr.addProperty("type", "array");
+		needsArr.add("items", need);
+
+		JsonObject prefsArr = new JsonObject();
+		prefsArr.addProperty("type", "array");
+		prefsArr.add("items", strProp());
+
+		JsonObject props = new JsonObject();
+		props.add("version", strProp());
+		props.add("needs", needsArr);
+		props.add("preferences", prefsArr);
+		obj.add("properties", props);
+		obj.add("required", arr("version", "needs", "preferences"));
+		return obj;
+	}
+
+	private static JsonObject strProp() {
+		JsonObject o = new JsonObject();
+		o.addProperty("type", "string");
+		return o;
+	}
+
+	private static JsonObject nullableStrProp() {
+		JsonObject o = new JsonObject();
+		JsonArray types = new JsonArray();
+		types.add("string");
+		types.add("null");
+		o.add("type", types);
+		return o;
+	}
+
+	private static JsonObject nullableIntProp(int min, int max) {
+		JsonObject o = new JsonObject();
+		JsonArray types = new JsonArray();
+		types.add("integer");
+		types.add("null");
+		o.add("type", types);
+		o.addProperty("minimum", min);
+		o.addProperty("maximum", max);
+		return o;
+	}
+
+	private static JsonObject intProp(int min, int max) {
+		JsonObject o = new JsonObject();
+		o.addProperty("type", "integer");
+		o.addProperty("minimum", min);
+		o.addProperty("maximum", max);
+		return o;
+	}
+
+	private static JsonObject enumProp(String... values) {
+		JsonObject o = new JsonObject();
+		o.addProperty("type", "string");
+		o.add("enum", arr(values));
+		return o;
+	}
+
+	private static JsonArray arr(String... values) {
+		JsonArray a = new JsonArray();
+		for (String v : values) {
+			a.add(v);
+		}
+		return a;
+	}
+}

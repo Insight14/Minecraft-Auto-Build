@@ -6,7 +6,15 @@ import com.mojang.brigadier.context.CommandContext;
 import dev.you.aibuilder.compile.Blueprint;
 import dev.you.aibuilder.compile.Facing;
 import dev.you.aibuilder.compile.Palettes;
+import dev.you.aibuilder.compile.Palettes.BiomePalette;
 import dev.you.aibuilder.compile.PlanCompiler;
+import dev.you.aibuilder.llm.LlmLog;
+import dev.you.aibuilder.llm.OllamaBackend;
+import dev.you.aibuilder.llm.PlanPipeline;
+import dev.you.aibuilder.llm.PlanPipeline.PlanResult;
+import dev.you.aibuilder.llm.SiteContext;
+import dev.you.aibuilder.llm.SiteContext.PaletteSummary;
+import dev.you.aibuilder.llm.SiteContext.PlotSummary;
 import dev.you.aibuilder.mc.PlacementManager;
 import dev.you.aibuilder.net.AiBuilderPackets;
 import dev.you.aibuilder.place.BatchId;
@@ -30,18 +38,31 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.levelgen.Heightmap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class AiBuilderMod implements ModInitializer {
 	public static final String MOD_ID = "aibuilder";
 	public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
 
 	private static final PlacementManager PLACEMENT_MANAGER = new PlacementManager();
+	private static final LlmLog LLM_LOG = new LlmLog();
+	private static final OllamaBackend OLLAMA_BACKEND = new OllamaBackend();
+
+	private static ExecutorService llmExecutor = newLlmExecutor();
+	private static volatile boolean debugEnabled = false;
+	private static volatile String lastDebugPlanJson = null;
+	private static volatile String lastDebugValidation = null;
 
 	@Override
 	public void onInitialize() {
@@ -58,7 +79,11 @@ public class AiBuilderMod implements ModInitializer {
 		ServerPlayConnectionEvents.DISCONNECT.register(
 				(handler, server) -> PLACEMENT_MANAGER.clearPlayerPreview(handler.getPlayer().getUUID()));
 		ServerTickEvents.END_WORLD_TICK.register(PLACEMENT_MANAGER::onEndWorldTick);
-		ServerLifecycleEvents.SERVER_STOPPED.register(server -> PLACEMENT_MANAGER.reset());
+		ServerLifecycleEvents.SERVER_STARTING.register(server -> ensureLlmExecutor());
+		ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+			PLACEMENT_MANAGER.reset();
+			shutdownLlmExecutor();
+		});
 
 		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
 				dispatcher.register(Commands.literal("ai")
@@ -68,8 +93,34 @@ public class AiBuilderMod implements ModInitializer {
 						.then(Commands.literal("compile")
 								.then(Commands.argument("template", StringArgumentType.word())
 										.executes(AiBuilderMod::handleCompileCommand)))
+						.then(Commands.literal("build")
+								.then(Commands.argument("description", StringArgumentType.greedyString())
+										.executes(AiBuilderMod::handleBuildCommand)))
+						.then(Commands.literal("debug").executes(AiBuilderMod::handleDebugCommand))
 						.then(Commands.literal("undo").executes(AiBuilderMod::handleUndoCommand))));
 		LOGGER.info("Minecraft AI Builder initialized (common/server).");
+	}
+
+	private static ExecutorService newLlmExecutor() {
+		AtomicInteger idx = new AtomicInteger(1);
+		return Executors.newFixedThreadPool(2, r -> {
+			Thread t = new Thread(r, "aibuilder-llm-" + idx.getAndIncrement());
+			t.setDaemon(true);
+			return t;
+		});
+	}
+
+	private static synchronized void ensureLlmExecutor() {
+		if (llmExecutor == null || llmExecutor.isShutdown()) {
+			llmExecutor = newLlmExecutor();
+		}
+	}
+
+	private static synchronized void shutdownLlmExecutor() {
+		if (llmExecutor != null) {
+			llmExecutor.shutdownNow();
+			llmExecutor = null;
+		}
 	}
 
 	private static void verifyPaletteBlocks() {
@@ -180,6 +231,79 @@ public class AiBuilderMod implements ModInitializer {
 		return Command.SINGLE_SUCCESS;
 	}
 
+	private static int handleBuildCommand(CommandContext<CommandSourceStack> ctx) {
+		CommandSourceStack source = ctx.getSource();
+		String description = StringArgumentType.getString(ctx, "description");
+		ServerLevel level = source.getLevel();
+		MinecraftServer server = source.getServer();
+		ServerPlayer player = source.getPlayer();
+
+		BlockPos refPos = player != null ? player.blockPosition() : BlockPos.containing(source.getPosition());
+		Direction playerDir = player != null ? player.getDirection() : Direction.SOUTH;
+		BlockPos plotCenter = refPos.relative(playerDir, 10);
+
+		String biomeId = level.getBiome(plotCenter).unwrapKey()
+				.map(k -> k.location().toString())
+				.orElse("minecraft:plains");
+		SiteContext site = sampleQuickSiteContext(level, plotCenter, biomeId, description);
+		Facing facing = Facing.fromName(playerDir.getName());
+		int baseY = Math.max(level.getMinBuildHeight() + 1,
+				player != null ? refPos.getY() - 1 : level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, plotCenter.getX(), plotCenter.getZ()) - 1);
+
+		source.sendSuccess(
+				() -> Component.literal("Planning '" + description + "' with local LLM (" + OLLAMA_BACKEND.config().model() + ")..."),
+				false);
+
+		PlanValidator validator = new PlanValidator(blockRegistry(), Palettes.allKnownBlocks());
+		PlanPipeline pipeline = new PlanPipeline(OLLAMA_BACKEND, validator, LLM_LOG, OLLAMA_BACKEND.config().model());
+		ensureLlmExecutor();
+		llmExecutor.submit(() -> {
+			PlanResult result = pipeline.generate(description, site);
+			server.execute(() -> {
+				lastDebugPlanJson = result.rawJson();
+				lastDebugValidation = result.validation().valid()
+						? "VALID (warnings: " + result.validation().warnings() + ")"
+						: "INVALID: " + result.validation().formatErrors();
+
+				BuildPlan plan = result.plan();
+				Blueprint blueprint = PlanCompiler.compile(plan, biomeId);
+				int rotW = (facing == Facing.EAST || facing == Facing.WEST) ? plan.footprint().depth() : plan.footprint().width();
+				int rotD = (facing == Facing.EAST || facing == Facing.WEST) ? plan.footprint().width() : plan.footprint().depth();
+				BlockCoord origin = new BlockCoord(plotCenter.getX() - rotW / 2, baseY, plotCenter.getZ() - rotD / 2);
+
+				if (player != null && !player.hasDisconnected()) {
+					player.sendSystemMessage(Component.literal(result.summaryMessage()));
+					if (debugEnabled) {
+						player.sendSystemMessage(Component.literal("[Debug] Validation: " + lastDebugValidation));
+						player.sendSystemMessage(Component.literal("[Debug] Plan JSON: " + lastDebugPlanJson));
+					}
+					PLACEMENT_MANAGER.sendBlueprintPreview(player, origin, facing, blueprint);
+				} else if (player == null) {
+					BatchId batchId = PLACEMENT_MANAGER.enqueueBlueprint(level, origin, facing, "ai_build", blueprint);
+					source.sendSuccess(
+							() -> Component.literal(result.summaryMessage() + " Queued " + blueprint.totalBlocks() + " blocks [" + batchId.id() + "]."),
+							false);
+					if (debugEnabled) {
+						LOGGER.info("[Debug] Validation: {}", lastDebugValidation);
+						LOGGER.info("[Debug] Plan JSON: {}", lastDebugPlanJson);
+					}
+				}
+			});
+		});
+		return Command.SINGLE_SUCCESS;
+	}
+
+	private static int handleDebugCommand(CommandContext<CommandSourceStack> ctx) {
+		debugEnabled = !debugEnabled;
+		CommandSourceStack source = ctx.getSource();
+		source.sendSuccess(() -> Component.literal("AI Builder debug mode: " + (debugEnabled ? "ON" : "OFF")), false);
+		if (lastDebugPlanJson != null) {
+			source.sendSuccess(() -> Component.literal("Last validation: " + lastDebugValidation), false);
+			source.sendSuccess(() -> Component.literal("Last plan JSON:\n" + lastDebugPlanJson), false);
+		}
+		return Command.SINGLE_SUCCESS;
+	}
+
 	private static int handleUndoCommand(CommandContext<CommandSourceStack> ctx) {
 		CommandSourceStack source = ctx.getSource();
 		Optional<UndoStack.UndoResult> result = PLACEMENT_MANAGER.undoLast(source.getServer());
@@ -198,6 +322,57 @@ public class AiBuilderMod implements ModInitializer {
 								: "")),
 				false);
 		return Command.SINGLE_SUCCESS;
+	}
+
+	private static SiteContext sampleQuickSiteContext(ServerLevel level, BlockPos center, String biomeId, String userRequest) {
+		int minH = Integer.MAX_VALUE;
+		int maxH = Integer.MIN_VALUE;
+		int sumH = 0;
+		int samples = 0;
+		for (int dx = -6; dx <= 6; dx += 6) {
+			for (int dz = -6; dz <= 6; dz += 6) {
+				int x = center.getX() + dx;
+				int z = center.getZ() + dz;
+				if (level.isLoaded(new BlockPos(x, center.getY(), z))) {
+					int h = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+					minH = Math.min(minH, h);
+					maxH = Math.max(maxH, h);
+					sumH += h;
+					samples++;
+				}
+			}
+		}
+		int slope = samples > 0 ? (maxH - minH) : 0;
+		int meanH = samples > 0 ? (sumH / samples) : center.getY();
+		String terrain;
+		if (biomeId.contains("swamp") || biomeId.contains("mangrove")) {
+			terrain = "wetland";
+		} else if (meanH >= 120 || slope > 18) {
+			terrain = "mountain";
+		} else if (slope > 7) {
+			terrain = "gentle_hill";
+		} else {
+			terrain = "plains";
+		}
+
+		BiomePalette palette = Palettes.forBiome(biomeId, null);
+		PaletteSummary paletteSummary = new PaletteSummary(
+				List.of(stripNs(palette.walls()), stripNs(palette.corners())),
+				stripNs(palette.roof()),
+				stripNs(palette.foundation()));
+		return new SiteContext(
+				stripNs(biomeId),
+				terrain,
+				new PlotSummary(15, 13, slope),
+				List.of(),
+				level.isDay() ? "day" : "night",
+				paletteSummary,
+				userRequest);
+	}
+
+	private static String stripNs(String id) {
+		int colon = id.indexOf(':');
+		return colon >= 0 ? id.substring(colon + 1) : id;
 	}
 
 	private static BlockCoord computeBuildOrigin(CommandSourceStack source, ServerLevel level, int width, int depth) {
