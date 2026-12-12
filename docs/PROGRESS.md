@@ -1,5 +1,25 @@
 # Progress Log
 
+## Milestone 5 — Agent UI
+- **Date**: 2026-12-11
+- **What was done**:
+  - Extended `PlacementQueue` with `enqueueSteps(...)` and `ProgressListener` emitting `STEP_STARTED`, `STEP_DONE`, `BUILD_DONE`, and `BUILD_CANCELLED` (mid-build `cancelBatch` support).
+  - Extended `PendingPreviewStore` and `AiBuilderPackets` with `PlanRequestPayload` (C->S), `RecompilePlanPayload` (C->S), `UndoRequestPayload` (C->S), `BuildProgressPayload` (S->C), and `planJson` / `statusNote` in `PlanPreviewPayload`.
+  - Updated `PlacementManager` and `AiBuilderMod` to stream step progress to the client, cancel active builds mid-flight, and recompile quick edits (`width`, `depth`, `roofStyle`, `buildStyle`) without re-invoking the LLM.
+  - Implemented `dev.you.aibuilder.ui`: pure-Java `AgentSessionState`, IDE-style `AgentScreen` (prompt input, `[Plan]`, `[Confirm]`, `[Regen]`, `[Edit]` quick-field recompile, `[JSON]` viewer, `[Cancel]` for preview or mid-build, `[Undo]`, live `[ ]`/`[*]`/`[x]`/`[!]` step list), and `ProgressHud` (`HudRenderCallback`).
+  - Wired `K` (`Open AI Agent UI`), `U` (`Undo Last AI Build`), `/aiui`, and lang entries in `src/main/resources/assets/aibuilder/lang/en_us.json`.
+  - Added JUnit 5 tests in `AgentSessionStateTest` and `PlacementQueueTest` (`emitsStepProgressEventsAndCancelEventMidBuild`).
+- **Deviations from spec**:
+  - Client command to open the screen is `/aiui` (alongside key `K`), avoiding conflict with server `/ai <subcommand>` dispatch.
+- **Verification**:
+  - `./gradlew build --no-daemon`: compiled `main`, `client`, `test`, passed all JUnit 5 tests (including `LiveOllamaIntegrationTest`), and packaged `remapJar`.
+  - `./gradlew runClient`: launched Minecraft `1.21.1` with common/client entrypoints, keybinds, HUD, and all networking payloads cleanly (`0` errors in `run/logs/latest.log`).
+  - Pushed commits to `https://github.com/Insight14/Minecraft-Auto-Build`.
+- **What is next**:
+  - **Milestone 6 (Scouting)**: Implement `scout/` (`SiteSampler`, `SiteScorer`, `Plot`, `TerrainClass`, `StructureLocator` stub/Cubiomes hook), chunked surface sampling, terrain adaptation (cut/fill leveling + stilts/pilings + orientation), `ScoutRequest`/`ScoutResult` packets, particle/blue-outline markers, and `AgentScreen` plot selector.
+- **Known issues**:
+  - None.
+
 ## Milestone 4 — LLM planner
 - **Date**: 2026-12-11
 - **What was done**:

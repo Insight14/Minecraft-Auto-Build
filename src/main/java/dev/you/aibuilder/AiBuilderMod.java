@@ -70,11 +70,21 @@ public class AiBuilderMod implements ModInitializer {
 		verifyPaletteBlocks();
 
 		ServerPlayNetworking.registerGlobalReceiver(
+				AiBuilderPackets.PlanRequestPayload.TYPE,
+				(payload, context) -> handlePlanRequestPacket(context.player(), payload));
+		ServerPlayNetworking.registerGlobalReceiver(
 				AiBuilderPackets.ConfirmBuildPayload.TYPE,
 				(payload, context) -> PLACEMENT_MANAGER.handleConfirmBuild(context.player(), payload.planId()));
 		ServerPlayNetworking.registerGlobalReceiver(
 				AiBuilderPackets.CancelBuildPayload.TYPE,
 				(payload, context) -> PLACEMENT_MANAGER.handleCancelBuild(context.player(), payload.planId()));
+		ServerPlayNetworking.registerGlobalReceiver(
+				AiBuilderPackets.RecompilePlanPayload.TYPE,
+				(payload, context) -> PLACEMENT_MANAGER.handleRecompilePlan(
+						context.player(), payload, new PlanValidator(blockRegistry(), Palettes.allKnownBlocks())));
+		ServerPlayNetworking.registerGlobalReceiver(
+				AiBuilderPackets.UndoRequestPayload.TYPE,
+				(payload, context) -> handleUndoPacket(context.player()));
 
 		ServerPlayConnectionEvents.DISCONNECT.register(
 				(handler, server) -> PLACEMENT_MANAGER.clearPlayerPreview(handler.getPlayer().getUUID()));
@@ -152,6 +162,27 @@ public class AiBuilderMod implements ModInitializer {
 		return player != null && source.getServer().isSingleplayerOwner(player.getGameProfile());
 	}
 
+	private static void handlePlanRequestPacket(ServerPlayer player, AiBuilderPackets.PlanRequestPayload payload) {
+		if (payload.description() == null || payload.description().isBlank()) {
+			player.sendSystemMessage(Component.literal("Please enter a build description."));
+			return;
+		}
+		startAsyncBuild(player.createCommandSourceStack(), player.serverLevel(), player, payload.description(),
+				payload.hintWidth() >= 5 ? payload.hintWidth() : 15,
+				payload.hintDepth() >= 5 ? payload.hintDepth() : 13);
+	}
+
+	private static void handleUndoPacket(ServerPlayer player) {
+		Optional<UndoStack.UndoResult> result = PLACEMENT_MANAGER.undoLast(player.server);
+		if (result.isEmpty()) {
+			player.sendSystemMessage(Component.literal("Nothing to undo."));
+			return;
+		}
+		UndoStack.UndoResult undoResult = result.get();
+		player.sendSystemMessage(Component.literal(String.format(
+				"Undid %s: restored %d blocks.", undoResult.id().id(), undoResult.restoredCount())));
+	}
+
 	private static int handleTestCommand(CommandContext<CommandSourceStack> ctx) {
 		CommandSourceStack source = ctx.getSource();
 		ServerLevel level = source.getLevel();
@@ -214,7 +245,9 @@ public class AiBuilderMod implements ModInitializer {
 
 		ServerPlayer player = source.getPlayer();
 		if (player != null) {
-			PendingPreview preview = PLACEMENT_MANAGER.sendBlueprintPreview(player, origin, facing, blueprint);
+			String note = "Compiled template '" + plan.name() + "' (" + blueprint.totalBlocks() + " blocks)";
+			PendingPreview preview = PLACEMENT_MANAGER.sendBlueprintPreview(
+					player, origin, facing, biomeId, plan, blueprint, note);
 			source.sendSuccess(
 					() -> Component.literal(String.format(
 							"Compiled template '%s' (%d blocks, biome %s) -> preview %s",
@@ -234,10 +267,18 @@ public class AiBuilderMod implements ModInitializer {
 	private static int handleBuildCommand(CommandContext<CommandSourceStack> ctx) {
 		CommandSourceStack source = ctx.getSource();
 		String description = StringArgumentType.getString(ctx, "description");
-		ServerLevel level = source.getLevel();
-		MinecraftServer server = source.getServer();
-		ServerPlayer player = source.getPlayer();
+		startAsyncBuild(source, source.getLevel(), source.getPlayer(), description, 15, 13);
+		return Command.SINGLE_SUCCESS;
+	}
 
+	private static void startAsyncBuild(
+			CommandSourceStack source,
+			ServerLevel level,
+			ServerPlayer player,
+			String description,
+			int plotWidth,
+			int plotDepth) {
+		MinecraftServer server = level.getServer();
 		BlockPos refPos = player != null ? player.blockPosition() : BlockPos.containing(source.getPosition());
 		Direction playerDir = player != null ? player.getDirection() : Direction.SOUTH;
 		BlockPos plotCenter = refPos.relative(playerDir, 10);
@@ -245,14 +286,17 @@ public class AiBuilderMod implements ModInitializer {
 		String biomeId = level.getBiome(plotCenter).unwrapKey()
 				.map(k -> k.location().toString())
 				.orElse("minecraft:plains");
-		SiteContext site = sampleQuickSiteContext(level, plotCenter, biomeId, description);
+		SiteContext site = sampleQuickSiteContext(level, plotCenter, biomeId, description, plotWidth, plotDepth);
 		Facing facing = Facing.fromName(playerDir.getName());
 		int baseY = Math.max(level.getMinBuildHeight() + 1,
 				player != null ? refPos.getY() - 1 : level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, plotCenter.getX(), plotCenter.getZ()) - 1);
 
-		source.sendSuccess(
-				() -> Component.literal("Planning '" + description + "' with local LLM (" + OLLAMA_BACKEND.config().model() + ")..."),
-				false);
+		String statusMsg = "Planning '" + description + "' with local LLM (" + OLLAMA_BACKEND.config().model() + ")...";
+		source.sendSuccess(() -> Component.literal(statusMsg), false);
+		if (player != null) {
+			ServerPlayNetworking.send(player, new AiBuilderPackets.BuildProgressPayload(
+					"", "PLANNING_STATUS", -1, 0, 0, statusMsg));
+		}
 
 		PlanValidator validator = new PlanValidator(blockRegistry(), Palettes.allKnownBlocks());
 		PlanPipeline pipeline = new PlanPipeline(OLLAMA_BACKEND, validator, LLM_LOG, OLLAMA_BACKEND.config().model());
@@ -277,7 +321,8 @@ public class AiBuilderMod implements ModInitializer {
 						player.sendSystemMessage(Component.literal("[Debug] Validation: " + lastDebugValidation));
 						player.sendSystemMessage(Component.literal("[Debug] Plan JSON: " + lastDebugPlanJson));
 					}
-					PLACEMENT_MANAGER.sendBlueprintPreview(player, origin, facing, blueprint);
+					PLACEMENT_MANAGER.sendBlueprintPreview(
+							player, origin, facing, biomeId, plan, blueprint, result.summaryMessage());
 				} else if (player == null) {
 					BatchId batchId = PLACEMENT_MANAGER.enqueueBlueprint(level, origin, facing, "ai_build", blueprint);
 					source.sendSuccess(
@@ -290,7 +335,6 @@ public class AiBuilderMod implements ModInitializer {
 				}
 			});
 		});
-		return Command.SINGLE_SUCCESS;
 	}
 
 	private static int handleDebugCommand(CommandContext<CommandSourceStack> ctx) {
@@ -324,7 +368,8 @@ public class AiBuilderMod implements ModInitializer {
 		return Command.SINGLE_SUCCESS;
 	}
 
-	private static SiteContext sampleQuickSiteContext(ServerLevel level, BlockPos center, String biomeId, String userRequest) {
+	private static SiteContext sampleQuickSiteContext(
+			ServerLevel level, BlockPos center, String biomeId, String userRequest, int plotWidth, int plotDepth) {
 		int minH = Integer.MAX_VALUE;
 		int maxH = Integer.MIN_VALUE;
 		int sumH = 0;
@@ -363,7 +408,7 @@ public class AiBuilderMod implements ModInitializer {
 		return new SiteContext(
 				stripNs(biomeId),
 				terrain,
-				new PlotSummary(15, 13, slope),
+				new PlotSummary(plotWidth, plotDepth, slope),
 				List.of(),
 				level.isDay() ? "day" : "night",
 				paletteSummary,

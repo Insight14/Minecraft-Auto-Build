@@ -3,6 +3,8 @@ package dev.you.aibuilder.mc;
 import dev.you.aibuilder.AiBuilderMod;
 import dev.you.aibuilder.compile.Blueprint;
 import dev.you.aibuilder.compile.Facing;
+import dev.you.aibuilder.compile.PlanCompiler;
+import dev.you.aibuilder.compile.Step;
 import dev.you.aibuilder.net.AiBuilderPackets;
 import dev.you.aibuilder.place.BatchId;
 import dev.you.aibuilder.place.BlockCoord;
@@ -12,7 +14,14 @@ import dev.you.aibuilder.place.PendingPreviewStore.PendingPreview;
 import dev.you.aibuilder.place.PendingPreviewStore.StepSummary;
 import dev.you.aibuilder.place.Placement;
 import dev.you.aibuilder.place.PlacementQueue;
+import dev.you.aibuilder.place.PlacementQueue.StepInput;
 import dev.you.aibuilder.place.UndoStack;
+import dev.you.aibuilder.plan.BuildPlan;
+import dev.you.aibuilder.plan.Footprint;
+import dev.you.aibuilder.plan.Opening;
+import dev.you.aibuilder.plan.PlanSchema;
+import dev.you.aibuilder.plan.PlanValidator;
+import dev.you.aibuilder.plan.Roof;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
@@ -23,6 +32,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,13 +41,18 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Coordinates per-dimension {@link PlacementQueue}s, the shared {@link UndoStack}, and pending previews.
+ * Coordinates per-dimension {@link PlacementQueue}s, the shared {@link UndoStack},
+ * pending previews, and live build progress notifications.
  */
 public final class PlacementManager {
+	private record ActiveBuild(String planId, BatchId batchId, String dimensionId, UUID playerId) {
+	}
+
 	private final UndoStack undoStack = new UndoStack();
 	private final PendingPreviewStore pendingPreviews = new PendingPreviewStore();
 	private final Map<String, PlacementQueue> queuesByDimension = new HashMap<>();
 	private final Map<ServerLevel, ServerWorldBlockAccess> worldAdapters = new HashMap<>();
+	private final Map<String, ActiveBuild> activeBuildsByPlanId = new HashMap<>();
 	private final AtomicLong planSequence = new AtomicLong(1L);
 
 	public BatchId enqueueDebugHouse(ServerLevel level, BlockCoord origin) {
@@ -56,28 +71,165 @@ public final class PlacementManager {
 		return batchId;
 	}
 
-	public PendingPreview sendBlueprintPreview(ServerPlayer player, BlockCoord origin, Facing facing, Blueprint blueprint) {
-		ServerLevel level = player.serverLevel();
-		String dimensionId = dimensionId(level);
-		String planId = "plan-" + planSequence.getAndIncrement();
-		List<Placement> relative = blueprint.allRelativePlacements(facing);
-		List<StepSummary> steps = blueprint.stepSummaries();
-		PendingPreview preview = new PendingPreview(planId, dimensionId, origin, relative, steps);
-		pendingPreviews.put(player.getUUID(), preview);
-		ServerPlayNetworking.send(player, new AiBuilderPackets.PlanPreviewPayload(planId, origin, relative, steps));
-		return preview;
-	}
-
 	public PendingPreview sendDebugHousePreview(ServerPlayer player, BlockCoord origin) {
 		ServerLevel level = player.serverLevel();
 		String dimensionId = dimensionId(level);
 		String planId = "plan-" + planSequence.getAndIncrement();
 		List<Placement> relative = DebugHouse.generate(new BlockCoord(0, 0, 0));
 		List<StepSummary> steps = List.of(new StepSummary("Debug cottage", relative.size()));
-		PendingPreview preview = new PendingPreview(planId, dimensionId, origin, relative, steps);
+		List<StepInput> stepInputs = List.of(new StepInput("Debug cottage", relative));
+		PendingPreview preview = new PendingPreview(
+				planId, dimensionId, origin, "north", "minecraft:plains", "", "Debug house ready",
+				relative, steps, stepInputs);
 		pendingPreviews.put(player.getUUID(), preview);
-		ServerPlayNetworking.send(player, new AiBuilderPackets.PlanPreviewPayload(planId, origin, relative, steps));
+		ServerPlayNetworking.send(player, new AiBuilderPackets.PlanPreviewPayload(
+				planId, origin, relative, steps, "", preview.statusNote()));
 		return preview;
+	}
+
+	public PendingPreview sendBlueprintPreview(
+			ServerPlayer player,
+			BlockCoord origin,
+			Facing facing,
+			String biomeId,
+			BuildPlan plan,
+			Blueprint blueprint,
+			String statusNote) {
+		ServerLevel level = player.serverLevel();
+		String dimensionId = dimensionId(level);
+		String planId = "plan-" + planSequence.getAndIncrement();
+		return publishBlueprintPreview(player, planId, dimensionId, origin, facing, biomeId, plan, blueprint, statusNote);
+	}
+
+	public PendingPreview sendBlueprintPreview(ServerPlayer player, BlockCoord origin, Facing facing, Blueprint blueprint) {
+		return sendBlueprintPreview(player, origin, facing, "minecraft:plains", null, blueprint, "Preview ready");
+	}
+
+	private PendingPreview publishBlueprintPreview(
+			ServerPlayer player,
+			String planId,
+			String dimensionId,
+			BlockCoord origin,
+			Facing facing,
+			String biomeId,
+			BuildPlan plan,
+			Blueprint blueprint,
+			String statusNote) {
+		List<Placement> relative = blueprint.allRelativePlacements(facing);
+		List<StepSummary> steps = blueprint.stepSummaries();
+		List<StepInput> stepInputs = new ArrayList<>(blueprint.steps().size());
+		for (Step step : blueprint.steps()) {
+			List<Placement> rotated = new ArrayList<>(step.placements().size());
+			for (Placement p : step.placements()) {
+				rotated.add(new Placement(
+						facing.rotateLocal(p.pos(), blueprint.width(), blueprint.depth()),
+						facing.rotateStateSpec(p.stateSpec())));
+			}
+			stepInputs.add(new StepInput(step.label(), rotated));
+		}
+		String planJson = plan != null ? PlanSchema.toJson(plan) : "";
+		PendingPreview preview = new PendingPreview(
+				planId,
+				dimensionId,
+				origin,
+				facing.name().toLowerCase(),
+				biomeId,
+				planJson,
+				statusNote,
+				relative,
+				steps,
+				stepInputs);
+		pendingPreviews.put(player.getUUID(), preview);
+		ServerPlayNetworking.send(player, new AiBuilderPackets.PlanPreviewPayload(
+				planId, origin, relative, steps, planJson, statusNote));
+		return preview;
+	}
+
+	public void handleRecompilePlan(
+			ServerPlayer player,
+			AiBuilderPackets.RecompilePlanPayload payload,
+			PlanValidator validator) {
+		Optional<PendingPreview> currentOpt = pendingPreviews.get(player.getUUID());
+		if (currentOpt.isEmpty() || currentOpt.get().planJson().isBlank()) {
+			player.sendSystemMessage(Component.literal("No editable BuildPlan preview active."));
+			return;
+		}
+		PendingPreview current = currentOpt.get();
+		if (!payload.planId().isEmpty() && !current.planId().equals(payload.planId())) {
+			player.sendSystemMessage(Component.literal("Preview expired; please regenerate."));
+			return;
+		}
+
+		BuildPlan base = PlanSchema.fromJson(current.planJson());
+		int w = Math.max(PlanValidator.MIN_FOOTPRINT, Math.min(PlanValidator.MAX_FOOTPRINT, payload.width()));
+		int d = Math.max(PlanValidator.MIN_FOOTPRINT, Math.min(PlanValidator.MAX_FOOTPRINT, payload.depth()));
+		String roofStyle = (payload.roofStyle() == null || payload.roofStyle().isBlank())
+				? base.roof().style()
+				: payload.roofStyle().toLowerCase();
+		String buildStyle = (payload.buildStyle() == null || payload.buildStyle().isBlank())
+				? base.style()
+				: payload.buildStyle().toLowerCase();
+
+		String ridgeAxis = base.roof().ridgeAxis();
+		if ("gable".equals(roofStyle)) {
+			ridgeAxis = w > d ? "x" : "z";
+		}
+		Roof updatedRoof = new Roof(roofStyle, base.roof().block(), base.roof().overhang(), ridgeAxis);
+
+		List<Opening> adjustedOpenings = new ArrayList<>();
+		boolean hasDoor = false;
+		for (Opening o : base.openings()) {
+			int wallLen = ("north".equalsIgnoreCase(o.wall()) || "south".equalsIgnoreCase(o.wall())) ? w : d;
+			int maxCount = Math.max(1, wallLen / 3);
+			if ("door".equalsIgnoreCase(o.type())) {
+				adjustedOpenings.add(new Opening("door", o.wall(), Math.max(1, Math.min(o.count(), maxCount))));
+				hasDoor = true;
+			} else if ("window".equalsIgnoreCase(o.type()) && wallLen >= 5 && wallLen / 3 >= 1) {
+				int count = Math.min(o.count(), wallLen / 3);
+				if (count > 0) {
+					adjustedOpenings.add(new Opening("window", o.wall(), count));
+				}
+			}
+		}
+		if (!hasDoor) {
+			adjustedOpenings.addFirst(new Opening("door", "south", 1));
+		}
+
+		int maxInterior = Math.max(1, ((w - 2) * (d - 2)) / 2);
+		List<String> adjustedInterior = base.interior().size() <= maxInterior
+				? base.interior()
+				: base.interior().subList(0, maxInterior);
+
+		BuildPlan edited = new BuildPlan(
+				base.name(),
+				buildStyle,
+				new Footprint(w, d),
+				base.foundation(),
+				base.floors(),
+				updatedRoof,
+				List.copyOf(adjustedOpenings),
+				List.copyOf(adjustedInterior));
+
+		PlanValidator.ValidationResult val = validator.validate(edited);
+		if (!val.valid()) {
+			player.sendSystemMessage(Component.literal("Edit validation failed: " + val.formatErrors()));
+			return;
+		}
+
+		Facing facing = Facing.fromName(current.facingName());
+		Blueprint recompiled = PlanCompiler.compile(edited, current.biomeId());
+		String note = String.format("Recompiled (%dx%d, %s roof, %s style, %d blocks)",
+				w, d, roofStyle, buildStyle, recompiled.totalBlocks());
+		publishBlueprintPreview(
+				player,
+				current.planId(),
+				current.dimensionId(),
+				current.origin(),
+				facing,
+				current.biomeId(),
+				edited,
+				recompiled,
+				note);
 	}
 
 	public void handleConfirmBuild(ServerPlayer player, String planId) {
@@ -94,13 +246,31 @@ public final class PlacementManager {
 			ServerPlayNetworking.send(player, new AiBuilderPackets.ClearPreviewPayload(preview.planId()));
 			return;
 		}
-		List<Placement> absolute = preview.absolutePlacements();
+		List<StepInput> stepInputs = preview.absoluteStepInputs();
+		int totalBlocks = stepInputs.stream().mapToInt(s -> s.placements().size()).sum();
 		BatchId batchId = BatchId.next(preview.planId());
-		queueFor(preview.dimensionId()).enqueue(batchId, preview.dimensionId(), absolute);
+		ActiveBuild activeBuild = new ActiveBuild(preview.planId(), batchId, preview.dimensionId(), player.getUUID());
+		activeBuildsByPlanId.put(preview.planId(), activeBuild);
+
+		MinecraftServer server = player.server;
+		UUID playerId = player.getUUID();
+		queueFor(preview.dimensionId()).enqueueSteps(batchId, preview.dimensionId(), stepInputs,
+				(eventType, stepIndex, blocksPlaced, blocksTotal, statusText) -> {
+					if (eventType == PlacementQueue.ProgressEventType.BUILD_DONE
+							|| eventType == PlacementQueue.ProgressEventType.BUILD_CANCELLED) {
+						activeBuildsByPlanId.remove(preview.planId());
+					}
+					ServerPlayer recipient = server.getPlayerList().getPlayer(playerId);
+					if (recipient != null) {
+						ServerPlayNetworking.send(recipient, new AiBuilderPackets.BuildProgressPayload(
+								preview.planId(), eventType.name(), stepIndex, blocksPlaced, blocksTotal, statusText));
+					}
+				});
+
 		ServerPlayNetworking.send(player, new AiBuilderPackets.ClearPreviewPayload(preview.planId()));
 		player.sendSystemMessage(Component.literal(String.format(
 				"Confirmed %s (%d blocks queued as %s).",
-				preview.planId(), absolute.size(), batchId.id())));
+				preview.planId(), totalBlocks, batchId.id())));
 	}
 
 	public void handleCancelBuild(ServerPlayer player, String planId) {
@@ -109,6 +279,27 @@ public final class PlacementManager {
 		if (opt.isPresent()) {
 			player.sendSystemMessage(Component.literal("Cancelled preview " + opt.get().planId() + "."));
 		}
+		ActiveBuild active = (planId == null || planId.isEmpty())
+				? findActiveBuildForPlayer(player.getUUID())
+				: activeBuildsByPlanId.get(planId);
+		if (active != null && active.playerId().equals(player.getUUID())) {
+			PlacementQueue queue = queuesByDimension.get(active.dimensionId());
+			if (queue != null) {
+				int removed = queue.cancelBatch(active.batchId());
+				player.sendSystemMessage(Component.literal(
+						"Cancelled build " + active.planId() + " (" + removed + " remaining blocks aborted)."));
+			}
+			activeBuildsByPlanId.remove(active.planId());
+		}
+	}
+
+	private ActiveBuild findActiveBuildForPlayer(UUID playerId) {
+		for (ActiveBuild b : activeBuildsByPlanId.values()) {
+			if (b.playerId().equals(playerId)) {
+				return b;
+			}
+		}
+		return null;
 	}
 
 	public void clearPlayerPreview(UUID playerId) {
@@ -156,6 +347,7 @@ public final class PlacementManager {
 		queuesByDimension.values().forEach(PlacementQueue::clear);
 		queuesByDimension.clear();
 		worldAdapters.clear();
+		activeBuildsByPlanId.clear();
 		pendingPreviews.clearAll();
 		undoStack.clear();
 	}

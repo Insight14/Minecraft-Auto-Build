@@ -149,4 +149,36 @@ class PlacementQueueTest {
 		assertEquals(60, removed);
 		assertEquals(0, queue.pendingCount());
 	}
+
+	@Test
+	void emitsStepProgressEventsAndCancelEventMidBuild() {
+		MockWorld world = new MockWorld();
+		UndoStack undoStack = new UndoStack();
+		PlacementQueue queue = new PlacementQueue(undoStack, 2);
+
+		List<String> events = new java.util.ArrayList<>();
+		BatchId id = BatchId.next("stepped");
+		List<PlacementQueue.StepInput> steps = List.of(
+				new PlacementQueue.StepInput("Foundation", List.of(
+						new Placement(new BlockCoord(0, 64, 0), "minecraft:cobblestone"),
+						new Placement(new BlockCoord(1, 64, 0), "minecraft:cobblestone"))),
+				new PlacementQueue.StepInput("Walls", List.of(
+						new Placement(new BlockCoord(0, 65, 0), "minecraft:oak_planks"),
+						new Placement(new BlockCoord(1, 65, 0), "minecraft:oak_planks"),
+						new Placement(new BlockCoord(2, 65, 0), "minecraft:oak_planks"))));
+
+		queue.enqueueSteps(id, "minecraft:overworld", steps,
+				(type, idx, placed, total, status) -> events.add(type.name() + ":" + idx + ":" + placed + "/" + total));
+
+		queue.onServerTick(world); // finishes Foundation (2 blocks)
+		assertTrue(events.contains("STEP_STARTED:0:0/5"));
+		assertTrue(events.contains("STEP_DONE:0:2/5"));
+
+		queue.onServerTick(world); // starts Walls (places 2 of 3)
+		assertTrue(events.contains("STEP_STARTED:1:2/5"));
+
+		int cancelled = queue.cancelBatch(id);
+		assertEquals(1, cancelled);
+		assertTrue(events.contains("BUILD_CANCELLED:1:4/5"));
+	}
 }

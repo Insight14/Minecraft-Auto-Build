@@ -14,7 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Custom payload packet definitions and codecs for client-server preview/confirm/cancel flow.
+ * Custom payload packet definitions and codecs for client-server Agent UI, preview, confirm, cancel, and progress.
  */
 public final class AiBuilderPackets {
 	private static boolean registered = false;
@@ -29,20 +29,65 @@ public final class AiBuilderPackets {
 		registered = true;
 		PayloadTypeRegistry.playS2C().register(PlanPreviewPayload.TYPE, PlanPreviewPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playS2C().register(ClearPreviewPayload.TYPE, ClearPreviewPayload.STREAM_CODEC);
+		PayloadTypeRegistry.playS2C().register(BuildProgressPayload.TYPE, BuildProgressPayload.STREAM_CODEC);
+		PayloadTypeRegistry.playC2S().register(PlanRequestPayload.TYPE, PlanRequestPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playC2S().register(ConfirmBuildPayload.TYPE, ConfirmBuildPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playC2S().register(CancelBuildPayload.TYPE, CancelBuildPayload.STREAM_CODEC);
+		PayloadTypeRegistry.playC2S().register(RecompilePlanPayload.TYPE, RecompilePlanPayload.STREAM_CODEC);
+		PayloadTypeRegistry.playC2S().register(UndoRequestPayload.TYPE, UndoRequestPayload.STREAM_CODEC);
+	}
+
+	public record PlanRequestPayload(
+			String description,
+			String plotId,
+			int radius,
+			int hintWidth,
+			int hintDepth) implements CustomPacketPayload {
+		public static final Type<PlanRequestPayload> TYPE =
+				new Type<>(ResourceLocation.fromNamespaceAndPath(AiBuilderMod.MOD_ID, "plan_request"));
+
+		public static final StreamCodec<RegistryFriendlyByteBuf, PlanRequestPayload> STREAM_CODEC =
+				CustomPacketPayload.codec(PlanRequestPayload::write, PlanRequestPayload::read);
+
+		private void write(RegistryFriendlyByteBuf buf) {
+			buf.writeUtf(description);
+			buf.writeUtf(plotId);
+			buf.writeVarInt(radius);
+			buf.writeVarInt(hintWidth);
+			buf.writeVarInt(hintDepth);
+		}
+
+		private static PlanRequestPayload read(RegistryFriendlyByteBuf buf) {
+			return new PlanRequestPayload(
+					buf.readUtf(),
+					buf.readUtf(),
+					buf.readVarInt(),
+					buf.readVarInt(),
+					buf.readVarInt());
+		}
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
 	}
 
 	public record PlanPreviewPayload(
 			String planId,
 			BlockCoord origin,
 			List<Placement> relativePlacements,
-			List<StepSummary> steps) implements CustomPacketPayload {
+			List<StepSummary> steps,
+			String planJson,
+			String statusNote) implements CustomPacketPayload {
 		public static final Type<PlanPreviewPayload> TYPE =
 				new Type<>(ResourceLocation.fromNamespaceAndPath(AiBuilderMod.MOD_ID, "plan_preview"));
 
 		public static final StreamCodec<RegistryFriendlyByteBuf, PlanPreviewPayload> STREAM_CODEC =
 				CustomPacketPayload.codec(PlanPreviewPayload::write, PlanPreviewPayload::read);
+
+		public PlanPreviewPayload(String planId, BlockCoord origin, List<Placement> relativePlacements, List<StepSummary> steps) {
+			this(planId, origin, relativePlacements, steps, "", "");
+		}
 
 		private void write(RegistryFriendlyByteBuf buf) {
 			buf.writeUtf(planId);
@@ -61,6 +106,8 @@ public final class AiBuilderPackets {
 				buf.writeUtf(step.label());
 				buf.writeVarInt(step.blockCount());
 			}
+			buf.writeUtf(planJson);
+			buf.writeUtf(statusNote);
 		}
 
 		private static PlanPreviewPayload read(RegistryFriendlyByteBuf buf) {
@@ -78,7 +125,82 @@ public final class AiBuilderPackets {
 			for (int i = 0; i < stepCount; i++) {
 				steps.add(new StepSummary(buf.readUtf(), buf.readVarInt()));
 			}
-			return new PlanPreviewPayload(planId, origin, List.copyOf(placements), List.copyOf(steps));
+			String planJson = buf.readUtf();
+			String statusNote = buf.readUtf();
+			return new PlanPreviewPayload(planId, origin, List.copyOf(placements), List.copyOf(steps), planJson, statusNote);
+		}
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
+	public record BuildProgressPayload(
+			String planId,
+			String eventType,
+			int stepIndex,
+			int blocksPlaced,
+			int blocksTotal,
+			String statusText) implements CustomPacketPayload {
+		public static final Type<BuildProgressPayload> TYPE =
+				new Type<>(ResourceLocation.fromNamespaceAndPath(AiBuilderMod.MOD_ID, "build_progress"));
+
+		public static final StreamCodec<RegistryFriendlyByteBuf, BuildProgressPayload> STREAM_CODEC =
+				CustomPacketPayload.codec(BuildProgressPayload::write, BuildProgressPayload::read);
+
+		private void write(RegistryFriendlyByteBuf buf) {
+			buf.writeUtf(planId);
+			buf.writeUtf(eventType);
+			buf.writeVarInt(stepIndex);
+			buf.writeVarInt(blocksPlaced);
+			buf.writeVarInt(blocksTotal);
+			buf.writeUtf(statusText);
+		}
+
+		private static BuildProgressPayload read(RegistryFriendlyByteBuf buf) {
+			return new BuildProgressPayload(
+					buf.readUtf(),
+					buf.readUtf(),
+					buf.readVarInt(),
+					buf.readVarInt(),
+					buf.readVarInt(),
+					buf.readUtf());
+		}
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
+	public record RecompilePlanPayload(
+			String planId,
+			int width,
+			int depth,
+			String roofStyle,
+			String buildStyle) implements CustomPacketPayload {
+		public static final Type<RecompilePlanPayload> TYPE =
+				new Type<>(ResourceLocation.fromNamespaceAndPath(AiBuilderMod.MOD_ID, "recompile_plan"));
+
+		public static final StreamCodec<RegistryFriendlyByteBuf, RecompilePlanPayload> STREAM_CODEC =
+				CustomPacketPayload.codec(RecompilePlanPayload::write, RecompilePlanPayload::read);
+
+		private void write(RegistryFriendlyByteBuf buf) {
+			buf.writeUtf(planId);
+			buf.writeVarInt(width);
+			buf.writeVarInt(depth);
+			buf.writeUtf(roofStyle);
+			buf.writeUtf(buildStyle);
+		}
+
+		private static RecompilePlanPayload read(RegistryFriendlyByteBuf buf) {
+			return new RecompilePlanPayload(
+					buf.readUtf(),
+					buf.readVarInt(),
+					buf.readVarInt(),
+					buf.readUtf(),
+					buf.readUtf());
 		}
 
 		@Override
@@ -142,6 +264,27 @@ public final class AiBuilderPackets {
 
 		private static CancelBuildPayload read(RegistryFriendlyByteBuf buf) {
 			return new CancelBuildPayload(buf.readUtf());
+		}
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
+	public record UndoRequestPayload(String batchId) implements CustomPacketPayload {
+		public static final Type<UndoRequestPayload> TYPE =
+				new Type<>(ResourceLocation.fromNamespaceAndPath(AiBuilderMod.MOD_ID, "undo_request"));
+
+		public static final StreamCodec<RegistryFriendlyByteBuf, UndoRequestPayload> STREAM_CODEC =
+				CustomPacketPayload.codec(UndoRequestPayload::write, UndoRequestPayload::read);
+
+		private void write(RegistryFriendlyByteBuf buf) {
+			buf.writeUtf(batchId);
+		}
+
+		private static UndoRequestPayload read(RegistryFriendlyByteBuf buf) {
+			return new UndoRequestPayload(buf.readUtf());
 		}
 
 		@Override

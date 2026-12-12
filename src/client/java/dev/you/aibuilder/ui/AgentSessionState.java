@@ -1,0 +1,284 @@
+package dev.you.aibuilder.ui;
+
+import dev.you.aibuilder.place.PendingPreviewStore.StepSummary;
+import dev.you.aibuilder.plan.BuildPlan;
+import dev.you.aibuilder.plan.PlanSchema;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Pure-Java client session model driving {@link AgentScreen} and {@link ProgressHud}.
+ */
+public final class AgentSessionState {
+	public enum StepStatus {
+		PENDING,
+		IN_PROGRESS,
+		DONE,
+		FAILED,
+		CANCELLED
+	}
+
+	public static final class StepEntry {
+		private final String label;
+		private final int blockCount;
+		private StepStatus status;
+
+		public StepEntry(String label, int blockCount, StepStatus status) {
+			this.label = label;
+			this.blockCount = blockCount;
+			this.status = status;
+		}
+
+		public String label() {
+			return label;
+		}
+
+		public int blockCount() {
+			return blockCount;
+		}
+
+		public StepStatus status() {
+			return status;
+		}
+
+		public String marker() {
+			return switch (status) {
+				case PENDING -> "[ ]";
+				case IN_PROGRESS -> "[*]";
+				case DONE -> "[x]";
+				case FAILED, CANCELLED -> "[!]";
+			};
+		}
+	}
+
+	private String lastPrompt = "cozy cabin";
+	private String activePlanId;
+	private String planName = "";
+	private String planJson = "";
+	private String statusText = "Enter a house description to plan.";
+	private boolean planning = false;
+	private boolean previewReady = false;
+	private boolean building = false;
+	private int blocksPlaced = 0;
+	private int blocksTotal = 0;
+	private long terminalStateTimestampMs = 0L;
+	private final List<StepEntry> steps = new ArrayList<>();
+
+	public synchronized void onPlanningStarted(String prompt, String status) {
+		this.lastPrompt = prompt == null ? "" : prompt;
+		this.planning = true;
+		this.previewReady = false;
+		this.building = false;
+		this.activePlanId = null;
+		this.statusText = status == null || status.isBlank() ? "Planning..." : status;
+		this.steps.clear();
+		this.blocksPlaced = 0;
+		this.blocksTotal = 0;
+		this.terminalStateTimestampMs = 0L;
+	}
+
+	public synchronized void onPreviewReceived(
+			String planId,
+			List<StepSummary> summaries,
+			String planJson,
+			String statusNote,
+			int totalBlocks) {
+		this.activePlanId = planId;
+		this.planning = false;
+		this.previewReady = true;
+		this.building = false;
+		this.planJson = planJson == null ? "" : planJson;
+		this.planName = parsePlanName(this.planJson, planId);
+		this.blocksPlaced = 0;
+		this.blocksTotal = totalBlocks;
+		this.terminalStateTimestampMs = 0L;
+		this.statusText = (statusNote == null || statusNote.isBlank())
+				? String.format("Preview ready (%d blocks)", totalBlocks)
+				: statusNote;
+
+		this.steps.clear();
+		for (StepSummary s : summaries) {
+			this.steps.add(new StepEntry(s.label(), s.blockCount(), StepStatus.PENDING));
+		}
+	}
+
+	public synchronized void onConfirmSent() {
+		if (activePlanId == null) {
+			return;
+		}
+		this.previewReady = false;
+		this.building = true;
+		this.statusText = "Building " + planName + "...";
+		this.terminalStateTimestampMs = 0L;
+	}
+
+	public synchronized void onProgressEvent(
+			String planId,
+			String eventType,
+			int stepIndex,
+			int placed,
+			int total,
+			String status) {
+		if ("PLANNING_STATUS".equals(eventType)) {
+			this.planning = true;
+			this.statusText = status;
+			return;
+		}
+		if (planId != null && !planId.isEmpty() && activePlanId != null && !planId.equals(activePlanId)) {
+			return;
+		}
+		this.blocksPlaced = placed;
+		this.blocksTotal = total;
+		if (status != null && !status.isBlank()) {
+			this.statusText = status;
+		}
+
+		switch (eventType) {
+			case "STEP_STARTED" -> {
+				this.building = true;
+				if (stepIndex >= 0 && stepIndex < steps.size()) {
+					for (int i = 0; i < stepIndex; i++) {
+						if (steps.get(i).status == StepStatus.IN_PROGRESS || steps.get(i).status == StepStatus.PENDING) {
+							steps.get(i).status = StepStatus.DONE;
+						}
+					}
+					steps.get(stepIndex).status = StepStatus.IN_PROGRESS;
+				}
+			}
+			case "STEP_DONE" -> {
+				if (stepIndex >= 0 && stepIndex < steps.size()) {
+					steps.get(stepIndex).status = StepStatus.DONE;
+				}
+			}
+			case "STEP_FAILED" -> {
+				if (stepIndex >= 0 && stepIndex < steps.size()) {
+					steps.get(stepIndex).status = StepStatus.FAILED;
+				}
+			}
+			case "BUILD_DONE" -> {
+				this.building = false;
+				this.previewReady = false;
+				this.terminalStateTimestampMs = System.currentTimeMillis();
+				for (StepEntry entry : steps) {
+					if (entry.status != StepStatus.FAILED && entry.status != StepStatus.CANCELLED) {
+						entry.status = StepStatus.DONE;
+					}
+				}
+			}
+			case "BUILD_CANCELLED" -> {
+				this.building = false;
+				this.previewReady = false;
+				this.terminalStateTimestampMs = System.currentTimeMillis();
+				for (StepEntry entry : steps) {
+					if (entry.status == StepStatus.IN_PROGRESS || entry.status == StepStatus.PENDING) {
+						entry.status = StepStatus.CANCELLED;
+					}
+				}
+			}
+			default -> {
+			}
+		}
+	}
+
+	public synchronized void onPreviewCleared(String planId) {
+		if (planId == null || planId.isEmpty() || planId.equals(activePlanId)) {
+			this.previewReady = false;
+			if (!this.building) {
+				this.statusText = "Preview cleared.";
+			}
+		}
+	}
+
+	public synchronized void reset() {
+		this.activePlanId = null;
+		this.planName = "";
+		this.planJson = "";
+		this.planning = false;
+		this.previewReady = false;
+		this.building = false;
+		this.blocksPlaced = 0;
+		this.blocksTotal = 0;
+		this.terminalStateTimestampMs = 0L;
+		this.statusText = "Enter a house description to plan.";
+		this.steps.clear();
+	}
+
+	public synchronized String lastPrompt() {
+		return lastPrompt;
+	}
+
+	public synchronized String activePlanId() {
+		return activePlanId;
+	}
+
+	public synchronized String planName() {
+		return planName;
+	}
+
+	public synchronized String planJson() {
+		return planJson;
+	}
+
+	public synchronized String statusText() {
+		return statusText;
+	}
+
+	public synchronized boolean isPlanning() {
+		return planning;
+	}
+
+	public synchronized boolean isPreviewReady() {
+		return previewReady;
+	}
+
+	public synchronized boolean isBuilding() {
+		return building;
+	}
+
+	public synchronized int blocksPlaced() {
+		return blocksPlaced;
+	}
+
+	public synchronized int blocksTotal() {
+		return blocksTotal;
+	}
+
+	public synchronized List<StepEntry> stepsSnapshot() {
+		List<StepEntry> copy = new ArrayList<>(steps.size());
+		for (StepEntry e : steps) {
+			copy.add(new StepEntry(e.label, e.blockCount, e.status));
+		}
+		return List.copyOf(copy);
+	}
+
+	public synchronized boolean shouldShowHud(long nowMs) {
+		if (planning || previewReady || building) {
+			return true;
+		}
+		return terminalStateTimestampMs > 0 && (nowMs - terminalStateTimestampMs) < 5000L;
+	}
+
+	public synchronized BuildPlan parsedPlanOrNull() {
+		if (planJson == null || planJson.isBlank()) {
+			return null;
+		}
+		try {
+			return PlanSchema.fromJson(planJson);
+		} catch (Exception e) {
+			return null;
+		}
+	}
+
+	private static String parsePlanName(String json, String fallback) {
+		if (json == null || json.isBlank()) {
+			return fallback == null ? "" : fallback;
+		}
+		try {
+			BuildPlan plan = PlanSchema.fromJson(json);
+			return (plan != null && plan.name() != null && !plan.name().isBlank()) ? plan.name() : fallback;
+		} catch (Exception e) {
+			return fallback == null ? "" : fallback;
+		}
+	}
+}
