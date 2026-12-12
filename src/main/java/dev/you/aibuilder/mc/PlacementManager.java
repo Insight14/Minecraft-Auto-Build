@@ -1,6 +1,8 @@
 package dev.you.aibuilder.mc;
 
 import dev.you.aibuilder.AiBuilderMod;
+import dev.you.aibuilder.compile.Blueprint;
+import dev.you.aibuilder.compile.Facing;
 import dev.you.aibuilder.net.AiBuilderPackets;
 import dev.you.aibuilder.place.BatchId;
 import dev.you.aibuilder.place.BlockCoord;
@@ -44,6 +46,26 @@ public final class PlacementManager {
 		List<Placement> placements = DebugHouse.generate(origin);
 		queueFor(dimensionId).enqueue(batchId, dimensionId, placements);
 		return batchId;
+	}
+
+	public BatchId enqueueBlueprint(ServerLevel level, BlockCoord origin, Facing facing, String label, Blueprint blueprint) {
+		String dimensionId = dimensionId(level);
+		BatchId batchId = BatchId.next(label);
+		List<Placement> placements = blueprint.toWorldPlacements(origin, facing);
+		queueFor(dimensionId).enqueue(batchId, dimensionId, placements);
+		return batchId;
+	}
+
+	public PendingPreview sendBlueprintPreview(ServerPlayer player, BlockCoord origin, Facing facing, Blueprint blueprint) {
+		ServerLevel level = player.serverLevel();
+		String dimensionId = dimensionId(level);
+		String planId = "plan-" + planSequence.getAndIncrement();
+		List<Placement> relative = blueprint.allRelativePlacements(facing);
+		List<StepSummary> steps = blueprint.stepSummaries();
+		PendingPreview preview = new PendingPreview(planId, dimensionId, origin, relative, steps);
+		pendingPreviews.put(player.getUUID(), preview);
+		ServerPlayNetworking.send(player, new AiBuilderPackets.PlanPreviewPayload(planId, origin, relative, steps));
+		return preview;
 	}
 
 	public PendingPreview sendDebugHousePreview(ServerPlayer player, BlockCoord origin) {

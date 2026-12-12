@@ -1,5 +1,24 @@
 # Progress Log
 
+## Milestone 3 — DSL + compiler
+- **Date**: 2026-12-11
+- **What was done**:
+  - Implemented pure-Java DSL records (`BuildPlan`, `Footprint`, `Foundation`, `Floor`, `Roof`, `Opening`), `PlanSchema` (JSON round-trip + JSON Schema generator), `PlanValidator` (Section 6.1 limits: footprint `[5, 31]`, floors `[1, 4]` / height `[3, 6]` / total `<= 24`, registry + allowlist + stairs-only-on-roof check, openings door/window/corner/wall-length rules, roof overhang `[0, 2]` + gable longer-side ridgeAxis check, interior allowlist + capacity, block cap), and `TemplateLibrary` in `dev.you.aibuilder.plan`.
+  - Shipped all 7 fallback template JSON plans (`cottage`, `cabin`, `farmhouse`, `longhouse`, `watchtower`, `desert_house`, `stilt_house`) in `src/main/resources/templates/`.
+  - Implemented data-driven `src/main/resources/palettes.json` (all 8 biome families + `rustic`, `medieval`, `modern` style overrides) and `Palettes` loader, plus startup block-registry verification (`72` palette block IDs verified against `BuiltInRegistries.BLOCK`).
+  - Implemented pure-Java compiler pipeline in `dev.you.aibuilder.compile`: `Facing` (coordinate + state property rotation), `Step`, `Blueprint`, `FoundationGenerator`, `Walls`, `Floors`, `Openings`, `RoofGenerators` (`gable` per Section 8.3, `hip`, `shed`, `flat`), `Interior`, and `PlanCompiler`.
+  - Wired `/ai compile <template>` in `AiBuilderMod` and `PlacementManager` (sends ghost preview to client or queues directly on console).
+  - Added JUnit 5 unit and golden tests: `PlanSchemaTest`, `PlanValidatorTest`, `PalettesTest`, `RoofGeneratorsTest` (full `W in {5,6,7,9}`, `D in {5,7,9}`, `o in {0,1}` gable symmetry/gap/support matrix + hip/shed/flat), and `PlanCompilerTest`.
+- **Deviations from spec**:
+  - Shipped all 7 `templates/*.json` files in Milestone 3 (ahead of Milestone 4 fallback) so compiler and golden tests cover all structural archetypes (`gable`, `hip`, `shed`, `flat`, `stilts`, multi-story).
+- **Verification**:
+  - `./gradlew build --rerun-tasks`: all JUnit 5 tests passed and `remapJar` succeeded.
+  - `./gradlew runServer`: verified `72` palette block IDs exist in `BuiltInRegistries.BLOCK`; compiled and built `cottage` (707 blocks), `farmhouse` (2,595 blocks), and `stilt_house` (1,220 blocks) in `minecraft:mangrove_swamp` and undid all 3 batches cleanly with zero block-parse warnings.
+- **What is next**:
+  - **Milestone 4 (LLM planner)**: Implement `llm/` (`PlannerBackend`, `OllamaBackend`, `Prompts`, `SiteContext`, `BuildIntent`, `SeedQuery`), server-side `SiteSampler` stub/context builder, retry-on-validation-error + template fallback scaling, `/ai build <text>`, and `logs/aibuilder.log` request/response logging.
+- **Known issues**:
+  - None.
+
 ## Milestone 2 — Ghost preview
 - **Date**: 2026-12-11
 - **What was done**:

@@ -1,0 +1,17 @@
+{
+  "name": "Wetland Stilt House",
+  "style": "rustic",
+  "footprint": { "width": 11, "depth": 9 },
+  "foundation": { "block": "oak_log", "depth": 4, "stilts": true },
+  "floors": [
+    { "height": 4, "wallBlock": "mangrove_planks", "cornerBlock": "stripped_mangrove_log", "floorBlock": "mangrove_planks" }
+  ],
+  "roof": { "style": "shed", "block": "mangrove_stairs", "overhang": 1, "ridgeAxis": "auto" },
+  "openings": [
+    { "type": "door", "wall": "south", "count": 1 },
+    { "type": "window", "wall": "north", "count": 2 },
+    { "type": "window", "wall": "east", "count": 2 },
+    { "type": "window", "wall": "west", "count": 2 }
+  ],
+  "interior": ["bed", "crafting_table", "furnace", "chest", "barrel", "lantern"]
+}

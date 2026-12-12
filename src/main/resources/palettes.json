@@ -1,0 +1,167 @@
+{
+  "biomes": {
+    "plains": {
+      "walls": "minecraft:oak_planks",
+      "corners": "minecraft:stripped_oak_log",
+      "floor": "minecraft:oak_planks",
+      "roof": "minecraft:oak_stairs",
+      "roofSlab": "minecraft:oak_slab",
+      "foundation": "minecraft:cobblestone",
+      "door": "minecraft:oak_door",
+      "window": "minecraft:glass_pane",
+      "extras": ["minecraft:spruce_stairs", "minecraft:spruce_slab", "minecraft:stone_bricks", "minecraft:oak_log"]
+    },
+    "forest": {
+      "walls": "minecraft:oak_planks",
+      "corners": "minecraft:stripped_oak_log",
+      "floor": "minecraft:spruce_planks",
+      "roof": "minecraft:spruce_stairs",
+      "roofSlab": "minecraft:spruce_slab",
+      "foundation": "minecraft:cobblestone",
+      "door": "minecraft:oak_door",
+      "window": "minecraft:glass_pane",
+      "extras": ["minecraft:oak_stairs", "minecraft:oak_slab", "minecraft:stone_bricks", "minecraft:birch_planks"]
+    },
+    "taiga": {
+      "walls": "minecraft:spruce_planks",
+      "corners": "minecraft:stripped_spruce_log",
+      "floor": "minecraft:spruce_planks",
+      "roof": "minecraft:spruce_stairs",
+      "roofSlab": "minecraft:spruce_slab",
+      "foundation": "minecraft:cobblestone",
+      "door": "minecraft:spruce_door",
+      "window": "minecraft:glass_pane",
+      "extras": ["minecraft:stone_bricks", "minecraft:spruce_log"]
+    },
+    "snowy": {
+      "walls": "minecraft:spruce_planks",
+      "corners": "minecraft:stripped_spruce_log",
+      "floor": "minecraft:spruce_planks",
+      "roof": "minecraft:spruce_stairs",
+      "roofSlab": "minecraft:spruce_slab",
+      "foundation": "minecraft:stone_bricks",
+      "door": "minecraft:spruce_door",
+      "window": "minecraft:glass_pane",
+      "extras": ["minecraft:cobblestone", "minecraft:snow_block"]
+    },
+    "desert": {
+      "walls": "minecraft:smooth_sandstone",
+      "corners": "minecraft:chiseled_sandstone",
+      "floor": "minecraft:cut_sandstone",
+      "roof": "minecraft:sandstone_stairs",
+      "roofSlab": "minecraft:sandstone_slab",
+      "foundation": "minecraft:sandstone",
+      "door": "minecraft:acacia_door",
+      "window": "minecraft:glass_pane",
+      "extras": ["minecraft:cut_sandstone", "minecraft:smooth_sandstone_stairs", "minecraft:smooth_sandstone_slab"]
+    },
+    "badlands": {
+      "walls": "minecraft:cut_sandstone",
+      "corners": "minecraft:chiseled_sandstone",
+      "floor": "minecraft:smooth_sandstone",
+      "roof": "minecraft:sandstone_stairs",
+      "roofSlab": "minecraft:sandstone_slab",
+      "foundation": "minecraft:terracotta",
+      "door": "minecraft:acacia_door",
+      "window": "minecraft:glass_pane",
+      "extras": ["minecraft:smooth_sandstone", "minecraft:red_sandstone", "minecraft:red_sandstone_stairs"]
+    },
+    "savanna": {
+      "walls": "minecraft:acacia_planks",
+      "corners": "minecraft:stripped_acacia_log",
+      "floor": "minecraft:acacia_planks",
+      "roof": "minecraft:acacia_stairs",
+      "roofSlab": "minecraft:acacia_slab",
+      "foundation": "minecraft:stone_bricks",
+      "door": "minecraft:acacia_door",
+      "window": "minecraft:glass_pane",
+      "extras": ["minecraft:cobblestone", "minecraft:acacia_log"]
+    },
+    "jungle": {
+      "walls": "minecraft:jungle_planks",
+      "corners": "minecraft:stripped_jungle_log",
+      "floor": "minecraft:jungle_planks",
+      "roof": "minecraft:jungle_stairs",
+      "roofSlab": "minecraft:jungle_slab",
+      "foundation": "minecraft:mossy_cobblestone",
+      "door": "minecraft:jungle_door",
+      "window": "minecraft:glass_pane",
+      "extras": ["minecraft:cobblestone", "minecraft:jungle_log"]
+    },
+    "mountain": {
+      "walls": "minecraft:stone_bricks",
+      "corners": "minecraft:polished_andesite",
+      "floor": "minecraft:spruce_planks",
+      "roof": "minecraft:deepslate_tile_stairs",
+      "roofSlab": "minecraft:deepslate_tile_slab",
+      "foundation": "minecraft:stone",
+      "door": "minecraft:spruce_door",
+      "window": "minecraft:glass_pane",
+      "extras": ["minecraft:cobblestone", "minecraft:andesite", "minecraft:deepslate_tiles"]
+    },
+    "stony": {
+      "walls": "minecraft:stone_bricks",
+      "corners": "minecraft:polished_andesite",
+      "floor": "minecraft:stone_bricks",
+      "roof": "minecraft:deepslate_tile_stairs",
+      "roofSlab": "minecraft:deepslate_tile_slab",
+      "foundation": "minecraft:stone",
+      "door": "minecraft:iron_door",
+      "window": "minecraft:glass_pane",
+      "extras": ["minecraft:cobblestone", "minecraft:polished_deepslate"]
+    },
+    "swamp": {
+      "walls": "minecraft:mangrove_planks",
+      "corners": "minecraft:stripped_mangrove_log",
+      "floor": "minecraft:mangrove_planks",
+      "roof": "minecraft:mangrove_stairs",
+      "roofSlab": "minecraft:mangrove_slab",
+      "foundation": "minecraft:oak_log",
+      "door": "minecraft:mangrove_door",
+      "window": "minecraft:glass_pane",
+      "extras": ["minecraft:mossy_cobblestone", "minecraft:oak_planks"]
+    },
+    "mangrove": {
+      "walls": "minecraft:mangrove_planks",
+      "corners": "minecraft:stripped_mangrove_log",
+      "floor": "minecraft:mangrove_planks",
+      "roof": "minecraft:mangrove_stairs",
+      "roofSlab": "minecraft:mangrove_slab",
+      "foundation": "minecraft:oak_log",
+      "door": "minecraft:mangrove_door",
+      "window": "minecraft:glass_pane",
+      "extras": ["minecraft:mud_bricks", "minecraft:mangrove_log"]
+    },
+    "cherry_grove": {
+      "walls": "minecraft:cherry_planks",
+      "corners": "minecraft:stripped_cherry_log",
+      "floor": "minecraft:cherry_planks",
+      "roof": "minecraft:cherry_stairs",
+      "roofSlab": "minecraft:cherry_slab",
+      "foundation": "minecraft:stone_bricks",
+      "door": "minecraft:cherry_door",
+      "window": "minecraft:glass_pane",
+      "extras": ["minecraft:cobblestone", "minecraft:cherry_log"]
+    }
+  },
+  "styleOverrides": {
+    "rustic": {
+      "foundation": "minecraft:cobblestone"
+    },
+    "medieval": {
+      "corners": "minecraft:stone_bricks",
+      "foundation": "minecraft:stone_bricks"
+    },
+    "modern": {
+      "walls": "minecraft:smooth_quartz",
+      "corners": "minecraft:gray_concrete",
+      "floor": "minecraft:oak_planks",
+      "roof": "minecraft:quartz_stairs",
+      "roofSlab": "minecraft:smooth_quartz_slab",
+      "foundation": "minecraft:stone_bricks",
+      "door": "minecraft:dark_oak_door",
+      "window": "minecraft:glass_pane",
+      "extras": ["minecraft:white_concrete", "minecraft:black_concrete", "minecraft:dark_oak_planks"]
+    }
+  }
+}

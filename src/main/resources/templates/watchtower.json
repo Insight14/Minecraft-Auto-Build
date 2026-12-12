@@ -1,0 +1,19 @@
+{
+  "name": "Stone Watchtower",
+  "style": "medieval",
+  "footprint": { "width": 7, "depth": 7 },
+  "foundation": { "block": "stone_bricks", "depth": 2, "stilts": false },
+  "floors": [
+    { "height": 4, "wallBlock": "stone_bricks", "cornerBlock": "polished_andesite", "floorBlock": "spruce_planks" },
+    { "height": 4, "wallBlock": "stone_bricks", "cornerBlock": "polished_andesite", "floorBlock": "spruce_planks" },
+    { "height": 4, "wallBlock": "stone_bricks", "cornerBlock": "polished_andesite", "floorBlock": "spruce_planks" }
+  ],
+  "roof": { "style": "flat", "block": "deepslate_tile_stairs", "overhang": 0, "ridgeAxis": "auto" },
+  "openings": [
+    { "type": "door", "wall": "south", "count": 1 },
+    { "type": "window", "wall": "north", "count": 1 },
+    { "type": "window", "wall": "east", "count": 1 },
+    { "type": "window", "wall": "west", "count": 1 }
+  ],
+  "interior": ["chest", "crafting_table", "anvil", "lantern"]
+}

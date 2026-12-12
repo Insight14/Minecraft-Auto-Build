@@ -1,0 +1,17 @@
+{
+  "name": "Nordic Longhouse",
+  "style": "medieval",
+  "footprint": { "width": 7, "depth": 17 },
+  "foundation": { "block": "cobblestone", "depth": 1, "stilts": false },
+  "floors": [
+    { "height": 4, "wallBlock": "spruce_planks", "cornerBlock": "stripped_spruce_log", "floorBlock": "spruce_planks" }
+  ],
+  "roof": { "style": "gable", "block": "spruce_stairs", "overhang": 1, "ridgeAxis": "z" },
+  "openings": [
+    { "type": "door", "wall": "south", "count": 1 },
+    { "type": "door", "wall": "north", "count": 1 },
+    { "type": "window", "wall": "east", "count": 4 },
+    { "type": "window", "wall": "west", "count": 4 }
+  ],
+  "interior": ["bed", "crafting_table", "furnace", "chest", "table", "barrel", "lantern"]
+}
