@@ -103,6 +103,27 @@ public final class Openings {
 		return FoundationGenerator.toSortedList(map);
 	}
 
+	record DoorPlacement(String wall, BlockCoord lowerPos) {
+	}
+
+	static List<DoorPlacement> primaryDoors(BuildPlan plan) {
+		int w = plan.footprint().width();
+		int d = plan.footprint().depth();
+		List<DoorPlacement> doors = new ArrayList<>();
+		Set<Integer> used = new HashSet<>();
+		for (Opening opening : plan.openings()) {
+			if (!"door".equalsIgnoreCase(opening.type()) || opening.count() <= 0) {
+				continue;
+			}
+			String wall = opening.wall().toLowerCase(Locale.ROOT);
+			int wallLen = wallLength(wall, w, d);
+			for (int slot : pickSlots(wallLen, opening.count(), 1, used)) {
+				doors.add(new DoorPlacement(wall, wallCoord(wall, slot, 1, w, d)));
+			}
+		}
+		return doors;
+	}
+
 	static List<BlockCoord> doorClearanceCells(BuildPlan plan) {
 		int w = plan.footprint().width();
 		int d = plan.footprint().depth();

@@ -62,6 +62,14 @@ public final class PlacementManager {
 	private final Map<ServerLevel, ServerWorldBlockAccess> worldAdapters = new HashMap<>();
 	private final Map<String, ActiveBuild> activeBuildsByPlanId = new HashMap<>();
 	private final AtomicLong planSequence = new AtomicLong(1L);
+	private int configuredBlocksPerTick = PlacementQueue.DEFAULT_BLOCKS_PER_TICK;
+
+	public void setBlocksPerTick(int blocksPerTick) {
+		this.configuredBlocksPerTick = Math.max(1, blocksPerTick);
+		for (PlacementQueue q : queuesByDimension.values()) {
+			q.setBlocksPerTick(this.configuredBlocksPerTick);
+		}
+	}
 
 	public BatchId enqueueDebugHouse(ServerLevel level, BlockCoord origin) {
 		String dimensionId = dimensionId(level);
@@ -429,7 +437,8 @@ public final class PlacementManager {
 	}
 
 	private PlacementQueue queueFor(String dimensionId) {
-		return queuesByDimension.computeIfAbsent(dimensionId, ignored -> new PlacementQueue(undoStack));
+		return queuesByDimension.computeIfAbsent(dimensionId,
+				ignored -> new PlacementQueue(undoStack, configuredBlocksPerTick));
 	}
 
 	private ServerWorldBlockAccess adapterFor(ServerLevel level) {

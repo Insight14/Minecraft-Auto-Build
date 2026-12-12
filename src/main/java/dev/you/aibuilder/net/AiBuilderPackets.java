@@ -32,6 +32,7 @@ public final class AiBuilderPackets {
 		PayloadTypeRegistry.playS2C().register(BuildProgressPayload.TYPE, BuildProgressPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playS2C().register(ScoutResultPayload.TYPE, ScoutResultPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playS2C().register(SeedResultPayload.TYPE, SeedResultPayload.STREAM_CODEC);
+		PayloadTypeRegistry.playS2C().register(ConfigSyncPayload.TYPE, ConfigSyncPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playC2S().register(PlanRequestPayload.TYPE, PlanRequestPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playC2S().register(ConfirmBuildPayload.TYPE, ConfirmBuildPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playC2S().register(CancelBuildPayload.TYPE, CancelBuildPayload.STREAM_CODEC);
@@ -518,6 +519,74 @@ public final class AiBuilderPackets {
 				list.add(new Placement(new BlockCoord(x, y, z), stateSpec));
 			}
 			return new SuggestionAcceptPayload(suggestionId, scopeName, List.copyOf(list));
+		}
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
+	public record ConfigSyncPayload(
+			String ollamaUrl,
+			String ollamaModel,
+			int planTimeoutSec,
+			int intentTimeoutSec,
+			double temperature,
+			int numCtx,
+			boolean autoEnabled,
+			double autoMinConfidence,
+			int autoDebounceMs,
+			int autoIdleIntentMs,
+			int capColumn,
+			int capRow,
+			int capLayer,
+			int capSection,
+			float ghostAlpha,
+			int maxRenderDistance) implements CustomPacketPayload {
+		public static final Type<ConfigSyncPayload> TYPE =
+				new Type<>(ResourceLocation.fromNamespaceAndPath(AiBuilderMod.MOD_ID, "config_sync"));
+
+		public static final StreamCodec<RegistryFriendlyByteBuf, ConfigSyncPayload> STREAM_CODEC =
+				CustomPacketPayload.codec(ConfigSyncPayload::write, ConfigSyncPayload::read);
+
+		private void write(RegistryFriendlyByteBuf buf) {
+			buf.writeUtf(ollamaUrl);
+			buf.writeUtf(ollamaModel);
+			buf.writeVarInt(planTimeoutSec);
+			buf.writeVarInt(intentTimeoutSec);
+			buf.writeDouble(temperature);
+			buf.writeVarInt(numCtx);
+			buf.writeBoolean(autoEnabled);
+			buf.writeDouble(autoMinConfidence);
+			buf.writeVarInt(autoDebounceMs);
+			buf.writeVarInt(autoIdleIntentMs);
+			buf.writeVarInt(capColumn);
+			buf.writeVarInt(capRow);
+			buf.writeVarInt(capLayer);
+			buf.writeVarInt(capSection);
+			buf.writeFloat(ghostAlpha);
+			buf.writeVarInt(maxRenderDistance);
+		}
+
+		private static ConfigSyncPayload read(RegistryFriendlyByteBuf buf) {
+			return new ConfigSyncPayload(
+					buf.readUtf(),
+					buf.readUtf(),
+					buf.readVarInt(),
+					buf.readVarInt(),
+					buf.readDouble(),
+					buf.readVarInt(),
+					buf.readBoolean(),
+					buf.readDouble(),
+					buf.readVarInt(),
+					buf.readVarInt(),
+					buf.readVarInt(),
+					buf.readVarInt(),
+					buf.readVarInt(),
+					buf.readVarInt(),
+					buf.readFloat(),
+					buf.readVarInt());
 		}
 
 		@Override

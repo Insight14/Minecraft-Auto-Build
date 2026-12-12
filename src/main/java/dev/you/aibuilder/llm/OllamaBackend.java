@@ -41,7 +41,7 @@ public final class OllamaBackend implements PlannerBackend {
 	}
 
 	private static final Gson GSON = new GsonBuilder().create();
-	private final Config config;
+	private volatile Config config;
 	private final HttpClient httpClient;
 
 	public OllamaBackend() {
@@ -63,14 +63,21 @@ public final class OllamaBackend implements PlannerBackend {
 		return config;
 	}
 
+	public void updateConfig(Config newConfig) {
+		this.config = Objects.requireNonNull(newConfig, "newConfig");
+	}
+
 	@Override
 	public BuildPlan plan(String description, SiteContext site) throws PlannerException {
 		String userContent = GSON.toJson(site);
+		boolean hasVariation = site != null && site.variationHint() != null && !site.variationHint().isBlank();
+		double temp = hasVariation ? Math.max(0.55, config.temperature()) : config.temperature();
 		String rawJson = chat(
 				Prompts.PLANNER_SYSTEM,
 				userContent,
 				PlanSchema.toJsonSchema(),
-				config.planTimeoutSec());
+				config.planTimeoutSec(),
+				temp);
 		try {
 			BuildPlan parsed = PlanSchema.fromJson(stripCodeFences(rawJson));
 			if (parsed == null) {
@@ -152,8 +159,19 @@ public final class OllamaBackend implements PlannerBackend {
 
 	private String chat(String systemPrompt, String userPrompt, JsonObject formatSchema, int timeoutSec)
 			throws PlannerException {
+		return chat(systemPrompt, userPrompt, formatSchema, timeoutSec, config.temperature());
+	}
+
+	private String chat(
+			String systemPrompt,
+			String userPrompt,
+			JsonObject formatSchema,
+			int timeoutSec,
+			double temperature)
+			throws PlannerException {
+		Config current = this.config;
 		JsonObject body = new JsonObject();
-		body.addProperty("model", config.model());
+		body.addProperty("model", current.model());
 		body.addProperty("stream", false);
 
 		if (formatSchema != null) {
@@ -161,8 +179,8 @@ public final class OllamaBackend implements PlannerBackend {
 		}
 
 		JsonObject options = new JsonObject();
-		options.addProperty("temperature", config.temperature());
-		options.addProperty("num_ctx", config.numCtx());
+		options.addProperty("temperature", temperature);
+		options.addProperty("num_ctx", current.numCtx());
 		body.add("options", options);
 
 		JsonArray messages = new JsonArray();
@@ -170,7 +188,7 @@ public final class OllamaBackend implements PlannerBackend {
 		messages.add(message("user", userPrompt));
 		body.add("messages", messages);
 
-		String endpoint = config.baseUrl().replaceAll("/+$", "") + "/api/chat";
+		String endpoint = current.baseUrl().replaceAll("/+$", "") + "/api/chat";
 		HttpRequest request = HttpRequest.newBuilder()
 				.uri(URI.create(endpoint))
 				.timeout(Duration.ofSeconds(Math.max(1, timeoutSec)))

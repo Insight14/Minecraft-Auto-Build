@@ -21,6 +21,10 @@ public final class PlanCompiler {
 	}
 
 	public static Blueprint compile(BuildPlan plan, String biomeId, int[] siteHeights) {
+		return compile(plan, biomeId, siteHeights, 0L);
+	}
+
+	public static Blueprint compile(BuildPlan plan, String biomeId, int[] siteHeights, long designSeed) {
 		Objects.requireNonNull(plan, "plan");
 		BiomePalette palette = Palettes.forBiome(biomeId, plan.style());
 		List<Step> steps = new ArrayList<>();
@@ -39,6 +43,9 @@ public final class PlanCompiler {
 		addIfNonEmpty(steps, "Openings", Openings.generate(plan, palette));
 		addIfNonEmpty(steps, "Roof", RoofGenerators.get(plan.roof().style()).generate(plan, palette));
 		addIfNonEmpty(steps, "Interior", Interior.generate(plan, palette));
+		if (designSeed != 0L) {
+			addIfNonEmpty(steps, "Exterior details", ExteriorDetails.generate(plan, palette, designSeed));
+		}
 
 		return new Blueprint(plan.footprint().width(), plan.footprint().depth(), steps);
 	}

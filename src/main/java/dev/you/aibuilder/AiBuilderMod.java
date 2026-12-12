@@ -9,10 +9,11 @@ import dev.you.aibuilder.compile.Facing;
 import dev.you.aibuilder.compile.Palettes;
 import dev.you.aibuilder.compile.Palettes.BiomePalette;
 import dev.you.aibuilder.compile.PlanCompiler;
+import dev.you.aibuilder.config.AiBuilderConfig;
 import dev.you.aibuilder.llm.LlmLog;
 import dev.you.aibuilder.llm.OllamaBackend;
 import dev.you.aibuilder.llm.PlanPipeline;
-import dev.you.aibuilder.llm.PlanPipeline.PlanResult;
+import dev.you.aibuilder.llm.PlanPipeline.UniquePlanResult;
 import dev.you.aibuilder.llm.SiteContext;
 import dev.you.aibuilder.llm.SiteContext.PaletteSummary;
 import dev.you.aibuilder.llm.SiteContext.PlotSummary;
@@ -26,6 +27,7 @@ import dev.you.aibuilder.place.DebugHouse;
 import dev.you.aibuilder.place.PendingPreviewStore.PendingPreview;
 import dev.you.aibuilder.place.UndoStack;
 import dev.you.aibuilder.plan.BuildPlan;
+import dev.you.aibuilder.plan.BuildVariation;
 import dev.you.aibuilder.plan.PlanValidator;
 import dev.you.aibuilder.plan.TemplateLibrary;
 import dev.you.aibuilder.scout.Plot;
@@ -76,11 +78,18 @@ public class AiBuilderMod implements ModInitializer {
 	private static volatile boolean debugEnabled = false;
 	private static volatile String lastDebugPlanJson = null;
 	private static volatile String lastDebugValidation = null;
+	private static volatile AiBuilderConfig config = AiBuilderConfig.defaults();
 
 	@Override
 	public void onInitialize() {
 		AiBuilderPackets.registerTypes();
 		verifyPaletteBlocks();
+		try {
+			config = AiBuilderConfig.loadOrCreate(AiBuilderConfig.DEFAULT_PATH);
+			applyConfig(config);
+		} catch (Exception e) {
+			LOGGER.warn("Failed to load config on startup, using defaults: {}", e.getMessage());
+		}
 
 		ServerPlayNetworking.registerGlobalReceiver(
 				AiBuilderPackets.PlanRequestPayload.TYPE,
@@ -94,7 +103,8 @@ public class AiBuilderMod implements ModInitializer {
 		ServerPlayNetworking.registerGlobalReceiver(
 				AiBuilderPackets.RecompilePlanPayload.TYPE,
 				(payload, context) -> PLACEMENT_MANAGER.handleRecompilePlan(
-						context.player(), payload, new PlanValidator(blockRegistry(), Palettes.allKnownBlocks())));
+						context.player(), payload,
+						new PlanValidator(blockRegistry(), Palettes.allKnownBlocks(), config.build().maxBlocksPerPlan())));
 		ServerPlayNetworking.registerGlobalReceiver(
 				AiBuilderPackets.UndoRequestPayload.TYPE,
 				(payload, context) -> handleUndoPacket(context.player()));
@@ -102,7 +112,8 @@ public class AiBuilderMod implements ModInitializer {
 				AiBuilderPackets.ScoutRequestPayload.TYPE,
 				(payload, context) -> {
 					ServerPlayer player = context.player();
-					SCOUT_MANAGER.startScout(player.createCommandSourceStack(), player.serverLevel(), player, payload.radius());
+					int radius = Math.min(config.scout().maxRadius(), Math.max(24, payload.radius()));
+					SCOUT_MANAGER.startScout(player.createCommandSourceStack(), player.serverLevel(), player, radius);
 				});
 		ServerPlayNetworking.registerGlobalReceiver(
 				AiBuilderPackets.SeedSearchRequestPayload.TYPE,
@@ -114,6 +125,8 @@ public class AiBuilderMod implements ModInitializer {
 				AiBuilderPackets.SuggestionAcceptPayload.TYPE,
 				(payload, context) -> PLACEMENT_MANAGER.handleAcceptSuggestion(context.player(), payload));
 
+		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
+				ServerPlayNetworking.send(handler.getPlayer(), toConfigSyncPayload(config)));
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
 			java.util.UUID pid = handler.getPlayer().getUUID();
 			PLACEMENT_MANAGER.clearPlayerPreview(pid);
@@ -145,13 +158,13 @@ public class AiBuilderMod implements ModInitializer {
 						.then(Commands.literal("scout")
 								.executes(ctx -> {
 									CommandSourceStack src = ctx.getSource();
-									SCOUT_MANAGER.startScout(src, src.getLevel(), src.getPlayer(), SiteSampler.DEFAULT_RADIUS);
+									SCOUT_MANAGER.startScout(src, src.getLevel(), src.getPlayer(), config.scout().defaultRadius());
 									return Command.SINGLE_SUCCESS;
 								})
 								.then(Commands.argument("radius", IntegerArgumentType.integer(24, SiteSampler.MAX_RADIUS))
 										.executes(ctx -> {
 											CommandSourceStack src = ctx.getSource();
-											int r = IntegerArgumentType.getInteger(ctx, "radius");
+											int r = Math.min(config.scout().maxRadius(), IntegerArgumentType.getInteger(ctx, "radius"));
 											SCOUT_MANAGER.startScout(src, src.getLevel(), src.getPlayer(), r);
 											return Command.SINGLE_SUCCESS;
 										})))
@@ -162,7 +175,9 @@ public class AiBuilderMod implements ModInitializer {
 								.then(Commands.argument("query", StringArgumentType.greedyString())
 										.executes(AiBuilderMod::handleSeedsCommand)))
 						.then(Commands.literal("debug").executes(AiBuilderMod::handleDebugCommand))
-						.then(Commands.literal("undo").executes(AiBuilderMod::handleUndoCommand))));
+						.then(Commands.literal("undo").executes(AiBuilderMod::handleUndoCommand))
+						.then(Commands.literal("config")
+								.then(Commands.literal("reload").executes(AiBuilderMod::handleConfigReloadCommand)))));
 		LOGGER.info("Minecraft AI Builder initialized (common/server).");
 	}
 
@@ -342,14 +357,22 @@ public class AiBuilderMod implements ModInitializer {
 				locator = scouted.get().structures();
 			}
 		}
-		startAsyncBuild(source, source.getLevel(), player, description, bestPlot, locator, 15, 13);
+		startAsyncBuild(
+				source,
+				source.getLevel(),
+				player,
+				description,
+				bestPlot,
+				locator,
+				config.scout().plotWidth(),
+				config.scout().plotDepth());
 		return Command.SINGLE_SUCCESS;
 	}
 
 	private static int handleSeedsCommand(CommandContext<CommandSourceStack> ctx) {
 		CommandSourceStack source = ctx.getSource();
 		String query = StringArgumentType.getString(ctx, "query");
-		startAsyncSeedSearch(source, source.getPlayer(), query, SeedSearch.DEFAULT_SEARCH_COUNT);
+		startAsyncSeedSearch(source, source.getPlayer(), query, config.seed().searchCount());
 		return Command.SINGLE_SUCCESS;
 	}
 
@@ -377,9 +400,9 @@ public class AiBuilderMod implements ModInitializer {
 			return;
 		}
 
-		SeedSearch search = new SeedSearch();
+		SeedSearch search = resolveConfiguredSeedSearch();
 		ACTIVE_SEED_SEARCHES.put(key, search);
-		long effectiveCount = count > 0 ? Math.min(2_000_000L, count) : SeedSearch.DEFAULT_SEARCH_COUNT;
+		long effectiveCount = count > 0 ? Math.min(20_000_000L, count) : config.seed().searchCount();
 		String startMsg = "Searching " + effectiveCount + " MC " + SeedQueryValidator.PINNED_MC_VERSION + " seeds for '" + queryText + "'...";
 		source.sendSuccess(() -> Component.literal(startMsg), false);
 		if (player != null) {
@@ -476,11 +499,16 @@ public class AiBuilderMod implements ModInitializer {
 					"", "PLANNING_STATUS", -1, 0, 0, statusMsg));
 		}
 
-		PlanValidator validator = new PlanValidator(blockRegistry(), Palettes.allKnownBlocks());
+		PlanValidator validator = new PlanValidator(
+				blockRegistry(), Palettes.allKnownBlocks(), config.build().maxBlocksPerPlan());
 		PlanPipeline pipeline = new PlanPipeline(OLLAMA_BACKEND, validator, LLM_LOG, OLLAMA_BACKEND.config().model());
+		long executionSeed = BuildVariation.nextExecutionSeed();
+		double minUniqueness = config.build().minUniquenessRatio();
+		int[] siteHeights = selectedPlot != null ? selectedPlot.relativeHeights() : null;
 		ensureLlmExecutor();
 		llmExecutor.submit(() -> {
-			PlanResult result = pipeline.generate(description, site);
+			UniquePlanResult result = pipeline.generateUnique(
+					description, site, biomeId, siteHeights, executionSeed, minUniqueness);
 			server.execute(() -> {
 				lastDebugPlanJson = result.rawJson();
 				lastDebugValidation = result.validation().valid()
@@ -488,8 +516,7 @@ public class AiBuilderMod implements ModInitializer {
 						: "INVALID: " + result.validation().formatErrors();
 
 				BuildPlan plan = TerrainAdapter.adaptPlan(result.plan(), selectedPlot);
-				int[] siteHeights = selectedPlot != null ? selectedPlot.relativeHeights() : null;
-				Blueprint blueprint = PlanCompiler.compile(plan, biomeId, siteHeights);
+				Blueprint blueprint = PlanCompiler.compile(plan, biomeId, siteHeights, result.designSeed());
 				BlockCoord origin;
 				if (selectedPlot != null) {
 					origin = selectedPlot.origin();
@@ -625,5 +652,63 @@ public class AiBuilderMod implements ModInitializer {
 			default -> basePos.getZ() - (depth / 2);
 		};
 		return new BlockCoord(originX, originY, originZ);
+	}
+
+	private static int handleConfigReloadCommand(CommandContext<CommandSourceStack> ctx) {
+		CommandSourceStack source = ctx.getSource();
+		try {
+			AiBuilderConfig loaded = AiBuilderConfig.loadOrCreate(AiBuilderConfig.DEFAULT_PATH);
+			config = loaded;
+			applyConfig(loaded);
+			AiBuilderPackets.ConfigSyncPayload syncPayload = toConfigSyncPayload(loaded);
+			for (ServerPlayer player : source.getServer().getPlayerList().getPlayers()) {
+				ServerPlayNetworking.send(player, syncPayload);
+			}
+			source.sendSuccess(() -> Component.literal(String.format(
+					"Reloaded config/aibuilder.json (model=%s, blocksPerTick=%d, minUniqueness=%.0f%%, autocomplete=%s).",
+					loaded.ollama().model(),
+					loaded.build().blocksPerTick(),
+					loaded.build().minUniquenessRatio() * 100.0,
+					loaded.autocomplete().enabled() ? "ON" : "OFF")), false);
+			return Command.SINGLE_SUCCESS;
+		} catch (Exception e) {
+			LOGGER.warn("Failed to reload config/aibuilder.json: {}", e.getMessage());
+			source.sendFailure(Component.literal("Failed to reload config/aibuilder.json: " + e.getMessage()));
+			return 0;
+		}
+	}
+
+	private static void applyConfig(AiBuilderConfig cfg) {
+		OLLAMA_BACKEND.updateConfig(cfg.toOllamaConfig());
+		PLACEMENT_MANAGER.setBlocksPerTick(cfg.build().blocksPerTick());
+	}
+
+	private static SeedSearch resolveConfiguredSeedSearch() {
+		String configured = config.seed().cliPath();
+		if (configured == null || configured.isBlank()
+				|| SeedSearch.DEFAULT_CLI_RELATIVE.equals(configured)) {
+			return new SeedSearch();
+		}
+		return new SeedSearch(java.nio.file.Path.of(configured));
+	}
+
+	private static AiBuilderPackets.ConfigSyncPayload toConfigSyncPayload(AiBuilderConfig cfg) {
+		return new AiBuilderPackets.ConfigSyncPayload(
+				cfg.ollama().url(),
+				cfg.ollama().model(),
+				cfg.ollama().planTimeoutSec(),
+				cfg.ollama().intentTimeoutSec(),
+				cfg.ollama().temperature(),
+				cfg.ollama().numCtx(),
+				cfg.autocomplete().enabled(),
+				cfg.autocomplete().minConfidence(),
+				cfg.autocomplete().debounceMs(),
+				cfg.autocomplete().idleIntentMs(),
+				cfg.autocomplete().caps().column(),
+				cfg.autocomplete().caps().row(),
+				cfg.autocomplete().caps().layer(),
+				cfg.autocomplete().caps().section(),
+				cfg.render().ghostAlpha(),
+				cfg.render().maxDistance());
 	}
 }

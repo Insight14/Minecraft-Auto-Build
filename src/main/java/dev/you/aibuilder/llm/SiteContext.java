@@ -12,7 +12,31 @@ public record SiteContext(
 		List<String> nearby,
 		String timeOfDay,
 		PaletteSummary palette,
-		String userRequest) {
+		String userRequest,
+		String variationHint) {
+
+	public SiteContext(
+			String biome,
+			String terrain,
+			PlotSummary plot,
+			List<String> nearby,
+			String timeOfDay,
+			PaletteSummary palette,
+			String userRequest) {
+		this(biome, terrain, plot, nearby, timeOfDay, palette, userRequest, "");
+	}
+
+	public SiteContext withVariationHint(String hint) {
+		return new SiteContext(
+				biome,
+				terrain,
+				plot,
+				nearby,
+				timeOfDay,
+				palette,
+				userRequest,
+				hint == null ? "" : hint);
+	}
 
 	public record PlotSummary(int width, int depth, int slope) {
 	}

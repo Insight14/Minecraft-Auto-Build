@@ -1,5 +1,29 @@
 # Progress Log
 
+## Milestone 10 & Build Uniqueness — Polish, Config Reload, and >= 20% Per-Execution Variation
+- **Date**: 2026-12-11
+- **What was done**:
+  - Implemented per-execution **Build Uniqueness** (`>= 20%` block-level difference across separate executions even at identical Minecraft seed and coordinates):
+    - Added optional `variationHint` in `SiteContext` and creativity temperature boost on `OllamaBackend.plan` + `Prompts.PLANNER_SYSTEM`.
+    - Added `dev.you.aibuilder.plan.BuildVariation` (`nextExecutionSeed`, `promptVariationHint`, validator-safe `diversify` across footprint `+-2`, orientation swap, roof style/overhang/ridge, floor height, biome allowlist material swaps, door/window rotation, interior shuffle, `RecentBuildHistory`, and `ensureUnique` targeting `minUniquenessRatio = 0.20`).
+    - Added `dev.you.aibuilder.compile.ExteriorDetails` (`PlanCompiler.compile(..., designSeed)` adds seeded chimney stacks, entrance porches/awnings/steps, corner buttresses/planters, lanterns, and side storage nooks) while preserving zero-seed deterministic golden behavior.
+    - Integrated `PlanPipeline.generateUnique(...)` into `AiBuilderMod` async builds with `TerrainAdapter.adaptPlan` preserved.
+  - Implemented **Milestone 10 (Polish & Config)**:
+    - Added `dev.you.aibuilder.config.AiBuilderConfig` (`config/aibuilder.json` loader/creator with Section 15 defaults, partial-JSON merge, range clamping, and clean malformed-JSON errors).
+    - Added `ConfigSyncPayload` (`S->C` in `AiBuilderPackets`), `PlacementManager.setBlocksPerTick(...)`, `/ai config reload` command in `AiBuilderMod`, startup & join config sync, and live client updates (`OLLAMA_BACKEND`, `SUGGESTION_ENGINE`, `INTENT_INFERER`, `WorldGhostRenderer`).
+    - Added `BuildVariationAndBudgetTest` (`3` tests covering independent singleplayer uniqueness `>= 20%`, `ExteriorDetails`, Tier-1 `< 5 ms` budget, and `2,000`-ghost partitioning) and `AiBuilderConfigTest` (`2` tests).
+    - Added manual regression checklist at `testing/checklist.md`.
+- **Deviations from spec**:
+  - Added `build.minUniquenessRatio` (default `0.20`) and `autocomplete.idleIntentMs` to `config/aibuilder.json` alongside all Section 15 keys, plus optional `ExteriorDetails` step when `designSeed != 0L` so zero-seed `PlanCompiler` unit/golden tests stay deterministic.
+- **Verification**:
+  - `./gradlew remapJar test --tests "*Test" --tests "!LiveOllamaIntegrationTest"`: **`54` unit tests passed (`0` failures, `0` skipped)** and `remapJar` built cleanly.
+  - `./gradlew runServer --no-daemon`: `ai config reload` succeeded; two back-to-back `ai build cozy cabin` runs at identical location planned distinct builds (`'Cozy Mangrove Cabin'` `2375` blocks and `'Modern Mangrove Cabin'` `1431` blocks, `minDiff=0.89` in `run/logs/aibuilder.log`) with zero block-parse warnings; both undone cleanly (`1885` and `826` blocks restored).
+  - `./gradlew runClient --no-daemon`: launched Minecraft `1.21.1` client (`CLIENT_INIT_OK=True`).
+- **What is next**:
+  - Core v1 milestones `0`–`10` + build uniqueness complete. Ready for optional Milestone 11 stretch goals (survival-mode materials gathering, Mineflayer bot, multiplayer hardening, style memory) if desired.
+- **Known issues**:
+  - Graphical singleplayer playtesting of HUD/ghosts/keybinds (`testing/checklist.md`) awaits an interactive desktop GUI session.
+
 ## Milestone 9 — Autocomplete T2
 - **Date**: 2026-12-11
 - **What was done**:

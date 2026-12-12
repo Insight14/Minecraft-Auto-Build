@@ -19,6 +19,7 @@ public final class Prompts {
 			- Gable roofs MUST have ridgeAxis along the longer side ("x" if width > depth, "z" if depth > width, or "auto").
 			- Overhang must be in 0..2.
 			- Interior items must come from: ["bed","crafting_table","furnace","chest","table","lantern","torch","bookshelf","barrel","anvil","carpet"].
+			- When variationHint is provided, follow its architectural variation cues so each build run is unique (vary style, roof, overhang, door wall, footprint size, and interior).
 			- Do not output block coordinates.
 
 			Few-shot examples:

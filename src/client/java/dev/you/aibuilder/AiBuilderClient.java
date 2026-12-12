@@ -2,12 +2,14 @@ package dev.you.aibuilder;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.Command;
+import dev.you.aibuilder.config.AiBuilderConfig;
 import dev.you.aibuilder.llm.BuildIntent;
 import dev.you.aibuilder.llm.OllamaBackend;
 import dev.you.aibuilder.mc.ClientWorldQuery;
 import dev.you.aibuilder.net.AiBuilderPackets.BuildProgressPayload;
 import dev.you.aibuilder.net.AiBuilderPackets.CancelBuildPayload;
 import dev.you.aibuilder.net.AiBuilderPackets.ClearPreviewPayload;
+import dev.you.aibuilder.net.AiBuilderPackets.ConfigSyncPayload;
 import dev.you.aibuilder.net.AiBuilderPackets.ConfirmBuildPayload;
 import dev.you.aibuilder.net.AiBuilderPackets.PlanPreviewPayload;
 import dev.you.aibuilder.net.AiBuilderPackets.PlanRequestPayload;
@@ -78,10 +80,12 @@ public class AiBuilderClient implements ClientModInitializer {
 	private static final ProgressHud PROGRESS_HUD = new ProgressHud(SESSION_STATE);
 	private static final PlacementTracker PLACEMENT_TRACKER = new PlacementTracker();
 	private static final SuggestionEngine SUGGESTION_ENGINE = new SuggestionEngine(PLACEMENT_TRACKER);
-	private static final IntentInferer INTENT_INFERER = new IntentInferer(new OllamaBackend());
+	private static final OllamaBackend CLIENT_OLLAMA_BACKEND = new OllamaBackend();
+	private static final IntentInferer INTENT_INFERER = new IntentInferer(CLIENT_OLLAMA_BACKEND);
 	private static final List<PendingPlacementWatch> PENDING_WATCHES = new ArrayList<>();
 
 	private static String renderedSuggestionId = null;
+	private static volatile float configuredGhostAlpha = DEFAULT_GHOST_ALPHA;
 
 	private static KeyMapping openAgentKey;
 	private static KeyMapping undoKey;
@@ -111,6 +115,24 @@ public class AiBuilderClient implements ClientModInitializer {
 	public void onInitializeClient() {
 		WORLD_GHOST_RENDERER.register();
 		PROGRESS_HUD.register();
+		try {
+			AiBuilderConfig cfg = AiBuilderConfig.loadOrCreate(AiBuilderConfig.DEFAULT_PATH);
+			applyClientConfig(
+					cfg.toOllamaConfig(),
+					cfg.autocomplete().enabled(),
+					cfg.autocomplete().minConfidence(),
+					cfg.autocomplete().debounceMs(),
+					cfg.autocomplete().idleIntentMs(),
+					new ScopeLevel.ScopeCaps(
+							cfg.autocomplete().caps().column(),
+							cfg.autocomplete().caps().row(),
+							cfg.autocomplete().caps().layer(),
+							cfg.autocomplete().caps().section()),
+					cfg.render().ghostAlpha(),
+					cfg.render().maxDistance());
+		} catch (Exception e) {
+			AiBuilderMod.LOGGER.warn("Client config load skipped: {}", e.getMessage());
+		}
 
 		openAgentKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
 				"key.aibuilder.open_agent", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_K, KEY_CATEGORY));
@@ -252,6 +274,27 @@ public class AiBuilderClient implements ClientModInitializer {
 				context.client().execute(() -> SESSION_STATE.onSeedSearchResult(
 						payload.statusText(), payload.done(), payload.results())));
 
+		ClientPlayNetworking.registerGlobalReceiver(ConfigSyncPayload.TYPE, (payload, context) ->
+				context.client().execute(() -> applyClientConfig(
+						new OllamaBackend.Config(
+								payload.ollamaUrl(),
+								payload.ollamaModel(),
+								payload.planTimeoutSec(),
+								payload.intentTimeoutSec(),
+								payload.temperature(),
+								payload.numCtx()),
+						payload.autoEnabled(),
+						payload.autoMinConfidence(),
+						payload.autoDebounceMs(),
+						payload.autoIdleIntentMs(),
+						new ScopeLevel.ScopeCaps(
+								payload.capColumn(),
+								payload.capRow(),
+								payload.capLayer(),
+								payload.capSection()),
+						payload.ghostAlpha(),
+						payload.maxRenderDistance())));
+
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
 			PENDING_WATCHES.clear();
 			renderedSuggestionId = null;
@@ -359,7 +402,7 @@ public class AiBuilderClient implements ClientModInitializer {
 		List<GhostEntry> entries = new ArrayList<>(payload.relativePlacements().size());
 		for (Placement p : payload.relativePlacements()) {
 			BlockCoord worldPos = p.pos().offset(origin.x(), origin.y(), origin.z());
-			entries.add(new GhostEntry(worldPos, p.stateSpec(), GhostOwner.PREVIEW, DEFAULT_GHOST_ALPHA));
+			entries.add(new GhostEntry(worldPos, p.stateSpec(), GhostOwner.PREVIEW, configuredGhostAlpha));
 		}
 		SESSION_STATE.onPreviewReceived(
 				payload.planId(),
@@ -500,10 +543,35 @@ public class AiBuilderClient implements ClientModInitializer {
 		}
 		List<GhostEntry> entries = new ArrayList<>(suggestion.blocks().size());
 		for (Placement p : suggestion.blocks()) {
-			entries.add(new GhostEntry(p.pos(), p.stateSpec(), GhostOwner.SUGGESTION, DEFAULT_GHOST_ALPHA));
+			entries.add(new GhostEntry(p.pos(), p.stateSpec(), GhostOwner.SUGGESTION, configuredGhostAlpha));
 		}
 		WORLD_GHOST_RENDERER.setGhosts(GhostSet.of(entries, GhostTint.GREEN));
 		renderedSuggestionId = suggestion.id();
+	}
+
+	private static void applyClientConfig(
+			OllamaBackend.Config ollamaConfig,
+			boolean autoEnabled,
+			double autoMinConfidence,
+			int autoDebounceMs,
+			int autoIdleIntentMs,
+			ScopeLevel.ScopeCaps caps,
+			float ghostAlpha,
+			int maxRenderDistance) {
+		CLIENT_OLLAMA_BACKEND.updateConfig(ollamaConfig);
+		SUGGESTION_ENGINE.configure(autoEnabled, autoMinConfidence, autoDebounceMs, caps);
+		INTENT_INFERER.configure(autoIdleIntentMs, IntentInferer.DEFAULT_MIN_PLACEMENTS, IntentInferer.DEFAULT_HIGH_TIER1_CONFIDENCE);
+		configuredGhostAlpha = Math.max(0.10F, Math.min(0.95F, ghostAlpha));
+		WORLD_GHOST_RENDERER.setMaxDistance(maxRenderDistance);
+		SESSION_STATE.updateAutocomplete(
+				SUGGESTION_ENGINE.isEnabled(),
+				SUGGESTION_ENGINE.maxScope().displayName(),
+				SUGGESTION_ENGINE.activeSuggestion().map(Suggestion::label).orElse(""),
+				SUGGESTION_ENGINE.activeIntent()
+						.filter(i -> i.kind() != null && !"other".equals(i.kind()))
+						.map(i -> "AI: " + i.kind())
+						.orElse(""),
+				false);
 	}
 
 	private static void clearSuggestionGhostIfOwned() {

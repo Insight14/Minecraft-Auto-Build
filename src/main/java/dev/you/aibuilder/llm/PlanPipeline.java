@@ -1,6 +1,10 @@
 package dev.you.aibuilder.llm;
 
+import dev.you.aibuilder.compile.Blueprint;
 import dev.you.aibuilder.plan.BuildPlan;
+import dev.you.aibuilder.plan.BuildVariation;
+import dev.you.aibuilder.plan.BuildVariation.RecentBuildHistory;
+import dev.you.aibuilder.plan.BuildVariation.UniqueOutcome;
 import dev.you.aibuilder.plan.PlanSchema;
 import dev.you.aibuilder.plan.PlanValidator;
 import dev.you.aibuilder.plan.PlanValidator.ValidationResult;
@@ -8,9 +12,11 @@ import dev.you.aibuilder.plan.PlanValidator.ValidationResult;
 import java.util.Objects;
 
 /**
- * Coordinates LLM planning, validation, single-retry correction, and deterministic template fallback.
+ * Coordinates LLM planning, validation, single-retry correction, uniqueness diversification, and template fallback.
  */
 public final class PlanPipeline {
+	private static final RecentBuildHistory DEFAULT_BUILD_HISTORY = new RecentBuildHistory(16);
+
 	public enum PathUsed {
 		LLM_FIRST_TRY,
 		LLM_RETRY,
@@ -24,6 +30,18 @@ public final class PlanPipeline {
 			ValidationResult validation,
 			long elapsedMs,
 			String rawJson) {
+	}
+
+	public record UniquePlanResult(
+			BuildPlan plan,
+			long designSeed,
+			Blueprint blueprint,
+			PathUsed pathUsed,
+			String summaryMessage,
+			ValidationResult validation,
+			long elapsedMs,
+			String rawJson,
+			double minDiffRatio) {
 	}
 
 	private final PlannerBackend backend;
@@ -100,6 +118,54 @@ public final class PlanPipeline {
 				fallbackValidation,
 				ms,
 				PlanSchema.toJson(fallback.plan()));
+	}
+
+	public UniquePlanResult generateUnique(
+			String description,
+			SiteContext site,
+			String biomeId,
+			int[] siteHeights,
+			long executionSeed,
+			double minUniquenessRatio) {
+		return generateUnique(description, site, biomeId, siteHeights, executionSeed, minUniquenessRatio, DEFAULT_BUILD_HISTORY);
+	}
+
+	public UniquePlanResult generateUnique(
+			String description,
+			SiteContext site,
+			String biomeId,
+			int[] siteHeights,
+			long executionSeed,
+			double minUniquenessRatio,
+			RecentBuildHistory history) {
+		long seed = executionSeed == 0L ? BuildVariation.nextExecutionSeed() : executionSeed;
+		SiteContext hintedSite = site != null
+				? site.withVariationHint(BuildVariation.promptVariationHint(seed))
+				: null;
+		PlanResult baseResult = generate(description, hintedSite);
+		UniqueOutcome outcome = BuildVariation.ensureUnique(
+				baseResult.plan(),
+				hintedSite,
+				biomeId,
+				siteHeights,
+				validator,
+				seed,
+				minUniquenessRatio,
+				history);
+		ValidationResult finalValidation = validator.validate(outcome.plan());
+		llmLog.log("uniqueness", modelName, baseResult.elapsedMs(),
+				String.format("seed=%08x minDiff=%.2f", seed & 0xFFFFFFFFL, outcome.minDiffAgainstRecent()),
+				"blocks=" + outcome.blueprint().totalBlocks());
+		return new UniquePlanResult(
+				outcome.plan(),
+				outcome.designSeed(),
+				outcome.blueprint(),
+				baseResult.pathUsed(),
+				baseResult.summaryMessage(),
+				finalValidation,
+				baseResult.elapsedMs(),
+				PlanSchema.toJson(outcome.plan()),
+				outcome.minDiffAgainstRecent());
 	}
 
 	private static long elapsedMs(long startNs) {
