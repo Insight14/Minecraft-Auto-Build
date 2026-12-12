@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/banner.png" alt="Minecraft AI Builder: Describe it. Scout it. Build it." width="100%">
+  <img src="assets/banner.png" alt="AI Builder: describe it, scout it, build it" width="100%">
 </p>
 
 <p align="center">
@@ -14,10 +14,10 @@
 
 A Fabric mod that uses a **local LLM** to design, place, and autocomplete builds in Minecraft Java Edition. Tell it what you want, let it find a good spot, or just start building and let it finish the repetitive parts for you.
 
-> **Status:** active development. Placement, ghost preview, build planning, local Ollama planning, and the agent UI are implemented. Scouting and seed discovery are the next milestones.
+> **Status:** active development. The full build specification lives in `docs/`. Milestones 0–5 are implemented; scouting, seed finder, and autocomplete are next.
 
 <p align="center">
-  <img src="assets/preview.png" alt="Minecraft AI Builder in-game planning preview" width="100%">
+  <img src="assets/preview.jpg" alt="Minecraft AI Builder overview" width="100%">
 </p>
 
 ## Features
@@ -55,34 +55,28 @@ Autocomplete has two tiers: instant rule-based predictors (lines, repeated spaci
 | Language / build | Java (JDK 21), Gradle |
 | LLM | Local model through [Ollama](https://ollama.com), JSON-schema constrained output |
 | Seed search | [Cubiomes](https://github.com/Cubitect/cubiomes) wrapped as a small CLI |
-| Tests | JUnit 5 for compiler, validators, scoring, and predictors |
+| Tests | JUnit 5 for all logic (compiler, validators, scoring, predictors) |
 | Reference projects | Litematica (ghost rendering), WorldEdit (placement patterns), GDMC (generative building) |
+
+Version 1.21.1 was chosen because Fabric, Cubiomes, and Litematica all support it. Seeds only match worlds created on the same Minecraft version.
 
 ## Getting started
 
-### Prerequisites
+**Prerequisites**
+- JDK 21+ and Git
+- Minecraft Java Edition launcher with a 1.21.1 profile
+- [Ollama](https://ollama.com) with a 7B to 14B instruct model pulled (`ollama pull qwen2.5:7b`)
+- A C compiler (gcc or clang) and `make`, for the Cubiomes CLI
 
-- JDK 21 and Git
-- Minecraft Java Edition 1.21.1
-- [Ollama](https://ollama.com) with an instruct model pulled
-- Gradle wrapper (included)
-
-### Run in development
-
+**Run in development**
 ```bash
-git clone https://github.com/Insight14/Minecraft-Auto-Build.git
-cd Minecraft-Auto-Build
-./gradlew genSources
-./gradlew test
-./gradlew runClient
+git clone https://github.com/Insight14/Minecraft-Auto-Build.git && cd Minecraft-Auto-Build
+./gradlew genSources      # generate readable Minecraft sources (once)
+./gradlew runClient       # launch Minecraft with the mod
+./gradlew test            # run unit tests
 ```
 
-Start Ollama before using AI features:
-
-```bash
-ollama serve
-ollama pull qwen2.5:7b
-```
+Make sure Ollama is running (`ollama serve`) before using AI features.
 
 ## Commands and keys
 
@@ -92,13 +86,16 @@ ollama pull qwen2.5:7b
 | `/ai scout [radius]` | Rank build sites near you |
 | `/ai seeds <text>` | Find seeds from a description |
 | `/ai undo` | Undo the last AI batch |
-| `/aiui` | Open the AI agent screen |
+| `/ai test` | Place the hardcoded debug house |
+| `/ai preview` | Preview the debug house as ghosts |
+| `/ai compile <template>` | Compile and preview a built-in template |
+| `/ai debug` | Toggle plan JSON & validator dump |
 
 | Key (rebindable) | Action |
 |---|---|
 | `P` | Accept the ghost suggestion |
 | `O` | Dismiss it |
-| `[` / `]` | Shrink / grow suggestion scope |
+| `[` / `]` | Shrink / grow suggestion scope (column, row, layer, section) |
 | `U` | Undo last AI batch |
 | `K` | Open the agent screen |
 | `J` | Toggle autocomplete |
@@ -116,19 +113,21 @@ ollama pull qwen2.5:7b
 - [ ] 8. Autocomplete, rule-based tier
 - [ ] 9. Autocomplete, LLM intent tier
 - [ ] 10. Polish and performance pass
-- [ ] 11. Survival materials and multiplayer hardening
+- [ ] 11. Stretch: survival materials, multiplayer hardening
 
 ## Project layout
 
-```text
-assets/                 README artwork
-docs/                   build spec, versions, progress log
-src/main/java/          plan, compile, place, LLM, network
-src/client/java/        rendering, tracking, UI
-src/test/java/          JUnit tests
-src/main/resources/     Fabric metadata, palettes, templates
+```
+aibuilder/
+  assets/                 README banner and artwork
+  docs/                   build spec, VERSION.md, PROGRESS.md
+  src/main/resources/     palettes.json and fallback house templates (JSON)
+  src/main/java/...       plan, compile, place, llm, scout, seed, net
+  src/client/java/...     rendering, tracking, predictors, UI
+  src/test/java/...       JUnit tests
+  tools/cubiomes-cli/     seed-search CLI (C)
 ```
 
 ## Contributing and license
 
-This is a personal project. The license is not chosen yet; add a `LICENSE` file before publishing.
+See [LICENSE](LICENSE).
