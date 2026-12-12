@@ -1,6 +1,7 @@
 package dev.you.aibuilder;
 
 import com.mojang.brigadier.Command;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import dev.you.aibuilder.compile.Blueprint;
@@ -16,6 +17,8 @@ import dev.you.aibuilder.llm.SiteContext;
 import dev.you.aibuilder.llm.SiteContext.PaletteSummary;
 import dev.you.aibuilder.llm.SiteContext.PlotSummary;
 import dev.you.aibuilder.mc.PlacementManager;
+import dev.you.aibuilder.mc.ScoutManager;
+import dev.you.aibuilder.mc.ScoutManager.ScoutedContext;
 import dev.you.aibuilder.net.AiBuilderPackets;
 import dev.you.aibuilder.place.BatchId;
 import dev.you.aibuilder.place.BlockCoord;
@@ -25,6 +28,10 @@ import dev.you.aibuilder.place.UndoStack;
 import dev.you.aibuilder.plan.BuildPlan;
 import dev.you.aibuilder.plan.PlanValidator;
 import dev.you.aibuilder.plan.TemplateLibrary;
+import dev.you.aibuilder.scout.Plot;
+import dev.you.aibuilder.scout.SiteSampler;
+import dev.you.aibuilder.scout.StructureLocator;
+import dev.you.aibuilder.scout.TerrainAdapter;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -60,6 +67,7 @@ public class AiBuilderMod implements ModInitializer {
 	private static final OllamaBackend OLLAMA_BACKEND = new OllamaBackend();
 
 	private static ExecutorService llmExecutor = newLlmExecutor();
+	private static final ScoutManager SCOUT_MANAGER = new ScoutManager(newLlmExecutor());
 	private static volatile boolean debugEnabled = false;
 	private static volatile String lastDebugPlanJson = null;
 	private static volatile String lastDebugValidation = null;
@@ -85,13 +93,25 @@ public class AiBuilderMod implements ModInitializer {
 		ServerPlayNetworking.registerGlobalReceiver(
 				AiBuilderPackets.UndoRequestPayload.TYPE,
 				(payload, context) -> handleUndoPacket(context.player()));
+		ServerPlayNetworking.registerGlobalReceiver(
+				AiBuilderPackets.ScoutRequestPayload.TYPE,
+				(payload, context) -> {
+					ServerPlayer player = context.player();
+					SCOUT_MANAGER.startScout(player.createCommandSourceStack(), player.serverLevel(), player, payload.radius());
+				});
 
-		ServerPlayConnectionEvents.DISCONNECT.register(
-				(handler, server) -> PLACEMENT_MANAGER.clearPlayerPreview(handler.getPlayer().getUUID()));
-		ServerTickEvents.END_WORLD_TICK.register(PLACEMENT_MANAGER::onEndWorldTick);
+		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+			PLACEMENT_MANAGER.clearPlayerPreview(handler.getPlayer().getUUID());
+			SCOUT_MANAGER.clearPlayer(handler.getPlayer().getUUID());
+		});
+		ServerTickEvents.END_WORLD_TICK.register(level -> {
+			PLACEMENT_MANAGER.onEndWorldTick(level);
+			SCOUT_MANAGER.onEndWorldTick(level);
+		});
 		ServerLifecycleEvents.SERVER_STARTING.register(server -> ensureLlmExecutor());
 		ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
 			PLACEMENT_MANAGER.reset();
+			SCOUT_MANAGER.reset();
 			shutdownLlmExecutor();
 		});
 
@@ -103,6 +123,19 @@ public class AiBuilderMod implements ModInitializer {
 						.then(Commands.literal("compile")
 								.then(Commands.argument("template", StringArgumentType.word())
 										.executes(AiBuilderMod::handleCompileCommand)))
+						.then(Commands.literal("scout")
+								.executes(ctx -> {
+									CommandSourceStack src = ctx.getSource();
+									SCOUT_MANAGER.startScout(src, src.getLevel(), src.getPlayer(), SiteSampler.DEFAULT_RADIUS);
+									return Command.SINGLE_SUCCESS;
+								})
+								.then(Commands.argument("radius", IntegerArgumentType.integer(24, SiteSampler.MAX_RADIUS))
+										.executes(ctx -> {
+											CommandSourceStack src = ctx.getSource();
+											int r = IntegerArgumentType.getInteger(ctx, "radius");
+											SCOUT_MANAGER.startScout(src, src.getLevel(), src.getPlayer(), r);
+											return Command.SINGLE_SUCCESS;
+										})))
 						.then(Commands.literal("build")
 								.then(Commands.argument("description", StringArgumentType.greedyString())
 										.executes(AiBuilderMod::handleBuildCommand)))
@@ -167,7 +200,17 @@ public class AiBuilderMod implements ModInitializer {
 			player.sendSystemMessage(Component.literal("Please enter a build description."));
 			return;
 		}
-		startAsyncBuild(player.createCommandSourceStack(), player.serverLevel(), player, payload.description(),
+		Plot selectedPlot = SCOUT_MANAGER.getPlotForPlayer(player.getUUID(), payload.plotId()).orElse(null);
+		StructureLocator locator = SCOUT_MANAGER.getContextForPlayer(player.getUUID())
+				.map(ScoutedContext::structures)
+				.orElse(null);
+		startAsyncBuild(
+				player.createCommandSourceStack(),
+				player.serverLevel(),
+				player,
+				payload.description(),
+				selectedPlot,
+				locator,
 				payload.hintWidth() >= 5 ? payload.hintWidth() : 15,
 				payload.hintDepth() >= 5 ? payload.hintDepth() : 13);
 	}
@@ -267,7 +310,17 @@ public class AiBuilderMod implements ModInitializer {
 	private static int handleBuildCommand(CommandContext<CommandSourceStack> ctx) {
 		CommandSourceStack source = ctx.getSource();
 		String description = StringArgumentType.getString(ctx, "description");
-		startAsyncBuild(source, source.getLevel(), source.getPlayer(), description, 15, 13);
+		ServerPlayer player = source.getPlayer();
+		Plot bestPlot = null;
+		StructureLocator locator = null;
+		if (player != null) {
+			Optional<ScoutedContext> scouted = SCOUT_MANAGER.getContextForPlayer(player.getUUID());
+			if (scouted.isPresent() && !scouted.get().plots().isEmpty()) {
+				bestPlot = scouted.get().plots().getFirst();
+				locator = scouted.get().structures();
+			}
+		}
+		startAsyncBuild(source, source.getLevel(), player, description, bestPlot, locator, 15, 13);
 		return Command.SINGLE_SUCCESS;
 	}
 
@@ -276,20 +329,33 @@ public class AiBuilderMod implements ModInitializer {
 			ServerLevel level,
 			ServerPlayer player,
 			String description,
+			Plot selectedPlot,
+			StructureLocator locator,
 			int plotWidth,
 			int plotDepth) {
 		MinecraftServer server = level.getServer();
 		BlockPos refPos = player != null ? player.blockPosition() : BlockPos.containing(source.getPosition());
 		Direction playerDir = player != null ? player.getDirection() : Direction.SOUTH;
-		BlockPos plotCenter = refPos.relative(playerDir, 10);
+		BlockPos plotCenter = selectedPlot != null
+				? new BlockPos(
+						selectedPlot.origin().x() + selectedPlot.width() / 2,
+						selectedPlot.origin().y(),
+						selectedPlot.origin().z() + selectedPlot.depth() / 2)
+				: refPos.relative(playerDir, 10);
 
-		String biomeId = level.getBiome(plotCenter).unwrapKey()
-				.map(k -> k.location().toString())
-				.orElse("minecraft:plains");
-		SiteContext site = sampleQuickSiteContext(level, plotCenter, biomeId, description, plotWidth, plotDepth);
-		Facing facing = Facing.fromName(playerDir.getName());
-		int baseY = Math.max(level.getMinBuildHeight() + 1,
-				player != null ? refPos.getY() - 1 : level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, plotCenter.getX(), plotCenter.getZ()) - 1);
+		String biomeId = selectedPlot != null
+				? selectedPlot.biomeId()
+				: level.getBiome(plotCenter).unwrapKey().map(k -> k.location().toString()).orElse("minecraft:plains");
+		SiteContext site = selectedPlot != null
+				? TerrainAdapter.toSiteContext(selectedPlot, locator, level.isDay() ? "day" : "night", description)
+				: sampleQuickSiteContext(level, plotCenter, biomeId, description, plotWidth, plotDepth);
+		Facing facing = selectedPlot != null
+				? selectedPlot.recommendedFacing()
+				: Facing.fromName(playerDir.getName());
+		int baseY = selectedPlot != null
+				? selectedPlot.origin().y()
+				: Math.max(level.getMinBuildHeight() + 1,
+						player != null ? refPos.getY() - 1 : level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, plotCenter.getX(), plotCenter.getZ()) - 1);
 
 		String statusMsg = "Planning '" + description + "' with local LLM (" + OLLAMA_BACKEND.config().model() + ")...";
 		source.sendSuccess(() -> Component.literal(statusMsg), false);
@@ -309,11 +375,17 @@ public class AiBuilderMod implements ModInitializer {
 						? "VALID (warnings: " + result.validation().warnings() + ")"
 						: "INVALID: " + result.validation().formatErrors();
 
-				BuildPlan plan = result.plan();
-				Blueprint blueprint = PlanCompiler.compile(plan, biomeId);
-				int rotW = (facing == Facing.EAST || facing == Facing.WEST) ? plan.footprint().depth() : plan.footprint().width();
-				int rotD = (facing == Facing.EAST || facing == Facing.WEST) ? plan.footprint().width() : plan.footprint().depth();
-				BlockCoord origin = new BlockCoord(plotCenter.getX() - rotW / 2, baseY, plotCenter.getZ() - rotD / 2);
+				BuildPlan plan = TerrainAdapter.adaptPlan(result.plan(), selectedPlot);
+				int[] siteHeights = selectedPlot != null ? selectedPlot.relativeHeights() : null;
+				Blueprint blueprint = PlanCompiler.compile(plan, biomeId, siteHeights);
+				BlockCoord origin;
+				if (selectedPlot != null) {
+					origin = selectedPlot.origin();
+				} else {
+					int rotW = (facing == Facing.EAST || facing == Facing.WEST) ? plan.footprint().depth() : plan.footprint().width();
+					int rotD = (facing == Facing.EAST || facing == Facing.WEST) ? plan.footprint().width() : plan.footprint().depth();
+					origin = new BlockCoord(plotCenter.getX() - rotW / 2, baseY, plotCenter.getZ() - rotD / 2);
+				}
 
 				if (player != null && !player.hasDisconnected()) {
 					player.sendSystemMessage(Component.literal(result.summaryMessage()));

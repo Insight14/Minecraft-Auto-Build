@@ -108,7 +108,7 @@ Make sure Ollama is running (`ollama serve`) before using AI features.
 - [x] 3. Build plan format and compiler
 - [x] 4. Local LLM planner with template fallback
 - [x] 5. Agent screen with live step progress
-- [ ] 6. Site scouting and terrain adaptation
+- [x] 6. Site scouting and terrain adaptation
 - [ ] 7. Seed finder
 - [ ] 8. Autocomplete, rule-based tier
 - [ ] 9. Autocomplete, LLM intent tier

@@ -8,10 +8,14 @@ import dev.you.aibuilder.net.AiBuilderPackets.ClearPreviewPayload;
 import dev.you.aibuilder.net.AiBuilderPackets.ConfirmBuildPayload;
 import dev.you.aibuilder.net.AiBuilderPackets.PlanPreviewPayload;
 import dev.you.aibuilder.net.AiBuilderPackets.PlanRequestPayload;
+import dev.you.aibuilder.net.AiBuilderPackets.PlotInfo;
 import dev.you.aibuilder.net.AiBuilderPackets.RecompilePlanPayload;
+import dev.you.aibuilder.net.AiBuilderPackets.ScoutRequestPayload;
+import dev.you.aibuilder.net.AiBuilderPackets.ScoutResultPayload;
 import dev.you.aibuilder.net.AiBuilderPackets.UndoRequestPayload;
 import dev.you.aibuilder.place.BlockCoord;
 import dev.you.aibuilder.place.Placement;
+import dev.you.aibuilder.render.GhostBounds;
 import dev.you.aibuilder.render.GhostEntry;
 import dev.you.aibuilder.render.GhostOwner;
 import dev.you.aibuilder.render.GhostRenderer;
@@ -96,6 +100,9 @@ public class AiBuilderClient implements ClientModInitializer {
 						payload.blocksTotal(),
 						payload.statusText())));
 
+		ClientPlayNetworking.registerGlobalReceiver(ScoutResultPayload.TYPE, (payload, context) ->
+				context.client().execute(() -> handleScoutResult(payload)));
+
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
 			SESSION_STATE.reset();
 			WORLD_GHOST_RENDERER.clear();
@@ -131,7 +138,29 @@ public class AiBuilderClient implements ClientModInitializer {
 
 	public static void requestPlan(String description) {
 		SESSION_STATE.onPlanningStarted(description, "Planning '" + description + "'...");
-		ClientPlayNetworking.send(new PlanRequestPayload(description, "", 96, 15, 13));
+		ClientPlayNetworking.send(new PlanRequestPayload(description, SESSION_STATE.selectedPlotId(), 96, 15, 13));
+	}
+
+	public static void requestScout(int radius) {
+		SESSION_STATE.onScoutStarted(radius);
+		ClientPlayNetworking.send(new ScoutRequestPayload(radius));
+	}
+
+	private static void handleScoutResult(ScoutResultPayload payload) {
+		SESSION_STATE.onScoutResult(payload.note(), payload.plots());
+		List<GhostBounds> boxes = new ArrayList<>(payload.plots().size());
+		for (PlotInfo p : payload.plots()) {
+			boxes.add(new GhostBounds(
+					p.origin().x(),
+					p.origin().y(),
+					p.origin().z(),
+					p.origin().x() + p.width() - 1,
+					p.origin().y() + 4,
+					p.origin().z() + p.depth() - 1));
+		}
+		if (!boxes.isEmpty() && !SESSION_STATE.isPreviewReady()) {
+			WORLD_GHOST_RENDERER.setGhosts(GhostSet.outlines(boxes, GhostTint.BLUE));
+		}
 	}
 
 	public static void recompilePreview(String planId, int width, int depth, String roofStyle, String buildStyle) {

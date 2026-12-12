@@ -30,23 +30,24 @@ public final class FoundationGenerator {
 		String fillBlock = resolveBlock(plan.foundation().block(), palette.foundation());
 
 		Map<BlockCoord, String> map = new LinkedHashMap<>();
+		int foundationDepth = Math.max(1, plan.foundation().depth());
 		for (int x = 0; x < w; x++) {
 			for (int z = 0; z < d; z++) {
 				int relH = (siteHeights != null && siteHeights.length == w * d)
 						? siteHeights[x * d + z]
 						: 0;
-				// Fill low cells up to y = -1 if terrain dips below local ground (and not stilts)
-				if (!plan.foundation().stilts() && relH < -1) {
-					for (int y = relH; y < -1; y++) {
+				// Fill low cells up to foundation base if terrain dips below ground (and not stilts)
+				if (!plan.foundation().stilts() && relH < -foundationDepth) {
+					for (int y = relH; y <= -foundationDepth; y++) {
 						map.put(new BlockCoord(x, y, z), fillBlock);
 					}
 				}
-				// Clear interior & footprint space above ground level so terrain doesn't poke inside
-				int clearStart = Math.max(1, 1);
-				for (int y = clearStart; y <= clearTop; y++) {
+				// Cut terrain mounds on perimeter and clear interior air above ground level
+				int topClear = Math.max(clearTop, relH + 1);
+				for (int y = 1; y <= topClear; y++) {
 					if (x > 0 && x < w - 1 && z > 0 && z < d - 1) {
 						map.put(new BlockCoord(x, y, z), AIR);
-					} else if (y <= totalWallHeight && relH >= y) {
+					} else if (relH >= y) {
 						map.put(new BlockCoord(x, y, z), AIR);
 					}
 				}

@@ -1,5 +1,6 @@
 package dev.you.aibuilder.ui;
 
+import dev.you.aibuilder.net.AiBuilderPackets.PlotInfo;
 import dev.you.aibuilder.place.PendingPreviewStore.StepSummary;
 import dev.you.aibuilder.plan.BuildPlan;
 import dev.you.aibuilder.plan.PlanSchema;
@@ -64,6 +65,9 @@ public final class AgentSessionState {
 	private int blocksTotal = 0;
 	private long terminalStateTimestampMs = 0L;
 	private final List<StepEntry> steps = new ArrayList<>();
+	private final List<PlotInfo> scoutPlots = new ArrayList<>();
+	private String selectedPlotId = "";
+	private boolean scouting = false;
 
 	public synchronized void onPlanningStarted(String prompt, String status) {
 		this.lastPrompt = prompt == null ? "" : prompt;
@@ -190,18 +194,61 @@ public final class AgentSessionState {
 		}
 	}
 
+	public synchronized void onScoutStarted(int radius) {
+		this.scouting = true;
+		this.statusText = "Scouting within " + radius + " blocks...";
+	}
+
+	public synchronized void onScoutResult(String note, List<PlotInfo> plots) {
+		this.scouting = false;
+		this.scoutPlots.clear();
+		if (plots != null) {
+			this.scoutPlots.addAll(plots);
+		}
+		this.selectedPlotId = plots != null && !plots.isEmpty() ? plots.getFirst().id() : "";
+		if (note != null && !note.isBlank()) {
+			this.statusText = note;
+		}
+	}
+
+	public synchronized void selectPlot(String plotId) {
+		this.selectedPlotId = plotId == null ? "" : plotId;
+		for (PlotInfo p : scoutPlots) {
+			if (p.id().equals(this.selectedPlotId)) {
+				this.lastPrompt = p.suggestedStyle();
+				this.statusText = "Selected #" + p.rank() + " (" + p.summary() + ")";
+				break;
+			}
+		}
+	}
+
+	public synchronized String selectedPlotId() {
+		return selectedPlotId;
+	}
+
+	public synchronized boolean isScouting() {
+		return scouting;
+	}
+
+	public synchronized List<PlotInfo> scoutPlotsSnapshot() {
+		return List.copyOf(scoutPlots);
+	}
+
 	public synchronized void reset() {
 		this.activePlanId = null;
 		this.planName = "";
 		this.planJson = "";
 		this.planning = false;
+		this.scouting = false;
 		this.previewReady = false;
 		this.building = false;
 		this.blocksPlaced = 0;
 		this.blocksTotal = 0;
 		this.terminalStateTimestampMs = 0L;
+		this.selectedPlotId = "";
 		this.statusText = "Enter a house description to plan.";
 		this.steps.clear();
+		this.scoutPlots.clear();
 	}
 
 	public synchronized String lastPrompt() {

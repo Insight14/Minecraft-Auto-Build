@@ -1,5 +1,23 @@
 # Progress Log
 
+## Milestone 6 — Scouting
+- **Date**: 2026-12-11
+- **What was done**:
+  - Implemented pure-Java `dev.you.aibuilder.scout` package: `TerrainClass`, `SurfaceSample`, `SampleGrid` (chunk-indexed cache + invalidation), `SiteSampler` (step-aligned chunked column-slice scanner), `StructureLocator` (village overlap rejection, proximity formatting, portal support), `Plot`, `SiteScorer` (Section 10.2 normalized penalty/bonus formula, lava/water/village hard-rejects, >=12-block non-maximum suppression, downhill/structure orientation), and `TerrainAdapter` (cut/fill leveling vs stilts/pilings + `SiteContext` builder).
+  - Upgraded `FoundationGenerator.levelAndFill` for cut-and-fill mound clearing & low-cell fill.
+  - Implemented `ScoutManager` in `dev.you.aibuilder.mc`: chunked `END_WORLD_TICK` scanning (`256` columns/tick), chunk sample caching, singleplayer village/ruined-portal lookup + Nether portal block scan, off-thread `SiteScorer` ranking, and particle column beacons (`HAPPY_VILLAGER` / `END_ROD`).
+  - Added `ScoutRequestPayload` (C->S) and `ScoutResultPayload` (S->C) in `AiBuilderPackets`, `/ai scout [radius]` in `AiBuilderMod`, multi-box blue outline rendering in `GhostSet` / `WorldGhostRenderer`, and `[Scout]` + top-3 plot picker buttons in `AgentScreen` / `AgentSessionState` / `AiBuilderClient`.
+  - Added `SiteScorerTest` and `SiteSamplerAndAdapterTest`.
+- **Deviations from spec**:
+  - In singleplayer, `ScoutManager` uses `ServerLevel.findNearestMapStructure` + loaded Nether portal probing directly until `tools/cubiomes-cli` is built in Milestone 7.
+- **Verification**:
+  - `./gradlew test --tests "*Test" --tests "!LiveOllamaIntegrationTest"` and `dev.you.aibuilder.scout.*` passed all unit tests.
+  - `./gradlew runServer`: `ai scout 32` returned 3 ranked, well-separated `wetland` plots (`Score 79`, `Score 75`, `Score 65`) with `stilt house` recommendations in `minecraft:mangrove_swamp` and cleanly shut down.
+- **What is next**:
+  - **Milestone 7 (Seed finder)**: Clone/build Cubiomes and `tools/cubiomes-cli` (C CLI per Section 11.1 contract), implement `seed/` (`SeedSearch`, `SeedResult`, subprocess streaming worker with cancellation), `parseSeedQuery`, `explain`, `/ai seeds <text>`, and `SeedSearchRequest`/`SeedResult` packets + UI integration.
+- **Known issues**:
+  - None.
+
 ## Milestone 5 — Agent UI
 - **Date**: 2026-12-11
 - **What was done**:

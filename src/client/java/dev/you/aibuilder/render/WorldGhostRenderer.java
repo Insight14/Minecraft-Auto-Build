@@ -197,9 +197,10 @@ public final class WorldGhostRenderer implements GhostRenderer {
 			translucent.clearRenderState();
 		}
 
-		GhostBounds outline = set.outlineBounds();
-		if (outline != null && distanceSqToBounds(camX, camY, camZ, outline) <= maxDistSq) {
-			renderOutlineBox(outline, set.outlineTint(), camX, camY, camZ);
+		for (GhostBounds outline : set.outlines()) {
+			if (distanceSqToBounds(camX, camY, camZ, outline) <= maxDistSq * 4.0) {
+				renderOutlineBox(outline, set.outlineTint(), camX, camY, camZ);
+			}
 		}
 	}
 

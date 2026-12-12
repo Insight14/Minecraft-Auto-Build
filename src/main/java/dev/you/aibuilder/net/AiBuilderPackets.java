@@ -30,11 +30,13 @@ public final class AiBuilderPackets {
 		PayloadTypeRegistry.playS2C().register(PlanPreviewPayload.TYPE, PlanPreviewPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playS2C().register(ClearPreviewPayload.TYPE, ClearPreviewPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playS2C().register(BuildProgressPayload.TYPE, BuildProgressPayload.STREAM_CODEC);
+		PayloadTypeRegistry.playS2C().register(ScoutResultPayload.TYPE, ScoutResultPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playC2S().register(PlanRequestPayload.TYPE, PlanRequestPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playC2S().register(ConfirmBuildPayload.TYPE, ConfirmBuildPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playC2S().register(CancelBuildPayload.TYPE, CancelBuildPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playC2S().register(RecompilePlanPayload.TYPE, RecompilePlanPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playC2S().register(UndoRequestPayload.TYPE, UndoRequestPayload.STREAM_CODEC);
+		PayloadTypeRegistry.playC2S().register(ScoutRequestPayload.TYPE, ScoutRequestPayload.STREAM_CODEC);
 	}
 
 	public record PlanRequestPayload(
@@ -285,6 +287,103 @@ public final class AiBuilderPackets {
 
 		private static UndoRequestPayload read(RegistryFriendlyByteBuf buf) {
 			return new UndoRequestPayload(buf.readUtf());
+		}
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
+	public record ScoutRequestPayload(int radius) implements CustomPacketPayload {
+		public static final Type<ScoutRequestPayload> TYPE =
+				new Type<>(ResourceLocation.fromNamespaceAndPath(AiBuilderMod.MOD_ID, "scout_request"));
+
+		public static final StreamCodec<RegistryFriendlyByteBuf, ScoutRequestPayload> STREAM_CODEC =
+				CustomPacketPayload.codec(ScoutRequestPayload::write, ScoutRequestPayload::read);
+
+		private void write(RegistryFriendlyByteBuf buf) {
+			buf.writeVarInt(radius);
+		}
+
+		private static ScoutRequestPayload read(RegistryFriendlyByteBuf buf) {
+			return new ScoutRequestPayload(buf.readVarInt());
+		}
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
+	public record PlotInfo(
+			String id,
+			int rank,
+			BlockCoord origin,
+			int width,
+			int depth,
+			int score,
+			String terrain,
+			String biome,
+			String facing,
+			boolean needsStilts,
+			String suggestedStyle,
+			String summary) {
+	}
+
+	public record ScoutResultPayload(
+			boolean seedKnown,
+			String note,
+			List<PlotInfo> plots) implements CustomPacketPayload {
+		public static final Type<ScoutResultPayload> TYPE =
+				new Type<>(ResourceLocation.fromNamespaceAndPath(AiBuilderMod.MOD_ID, "scout_result"));
+
+		public static final StreamCodec<RegistryFriendlyByteBuf, ScoutResultPayload> STREAM_CODEC =
+				CustomPacketPayload.codec(ScoutResultPayload::write, ScoutResultPayload::read);
+
+		private void write(RegistryFriendlyByteBuf buf) {
+			buf.writeBoolean(seedKnown);
+			buf.writeUtf(note);
+			buf.writeVarInt(plots.size());
+			for (PlotInfo p : plots) {
+				buf.writeUtf(p.id());
+				buf.writeVarInt(p.rank());
+				buf.writeInt(p.origin().x());
+				buf.writeInt(p.origin().y());
+				buf.writeInt(p.origin().z());
+				buf.writeVarInt(p.width());
+				buf.writeVarInt(p.depth());
+				buf.writeVarInt(p.score());
+				buf.writeUtf(p.terrain());
+				buf.writeUtf(p.biome());
+				buf.writeUtf(p.facing());
+				buf.writeBoolean(p.needsStilts());
+				buf.writeUtf(p.suggestedStyle());
+				buf.writeUtf(p.summary());
+			}
+		}
+
+		private static ScoutResultPayload read(RegistryFriendlyByteBuf buf) {
+			boolean seedKnown = buf.readBoolean();
+			String note = buf.readUtf();
+			int count = buf.readVarInt();
+			List<PlotInfo> plots = new ArrayList<>(count);
+			for (int i = 0; i < count; i++) {
+				plots.add(new PlotInfo(
+						buf.readUtf(),
+						buf.readVarInt(),
+						new BlockCoord(buf.readInt(), buf.readInt(), buf.readInt()),
+						buf.readVarInt(),
+						buf.readVarInt(),
+						buf.readVarInt(),
+						buf.readUtf(),
+						buf.readUtf(),
+						buf.readUtf(),
+						buf.readBoolean(),
+						buf.readUtf(),
+						buf.readUtf()));
+			}
+			return new ScoutResultPayload(seedKnown, note, List.copyOf(plots));
 		}
 
 		@Override
