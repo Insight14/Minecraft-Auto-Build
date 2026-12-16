@@ -19,6 +19,7 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -155,6 +156,56 @@ public final class OllamaBackend implements PlannerBackend {
 		payload.add("context", GSON.toJsonTree(context));
 		payload.addProperty("instruction", instruction);
 		return chat(Prompts.EXPLAIN_SYSTEM, GSON.toJson(payload), null, config.intentTimeoutSec()).trim();
+	}
+
+	public ChatbotPlanner.ChatAction planChatbotAction(
+			String message,
+			boolean hasActiveAiBuild,
+			String activeBuildName,
+			String facing,
+			List<String> nearbyTopBlocks) throws PlannerException {
+		JsonObject req = new JsonObject();
+		req.addProperty("userMessage", message);
+		req.addProperty("hasActiveAiBuild", hasActiveAiBuild);
+		req.addProperty("activeBuildName", activeBuildName == null ? "" : activeBuildName);
+		req.addProperty("playerFacing", facing == null ? "south" : facing);
+		req.add("nearbyBlocks", GSON.toJsonTree(nearbyTopBlocks == null ? List.of() : nearbyTopBlocks));
+		String raw = chat(
+				Prompts.CHATBOT_SYSTEM,
+				GSON.toJson(req),
+				Prompts.chatbotActionSchema(),
+				config.intentTimeoutSec(),
+				0.2);
+		try {
+			ChatbotPlanner.ChatAction parsed = GSON.fromJson(stripCodeFences(raw), ChatbotPlanner.ChatAction.class);
+			if (parsed == null || parsed.action() == null) {
+				throw new PlannerException("Ollama returned empty ChatAction");
+			}
+			return parsed;
+		} catch (JsonSyntaxException e) {
+			throw new PlannerException("Malformed ChatAction JSON: " + e.getMessage(), e);
+		}
+	}
+
+	public BuildPlan refinePlan(BuildPlan currentPlan, String instruction) throws PlannerException {
+		JsonObject req = new JsonObject();
+		req.add("currentPlan", JsonParser.parseString(PlanSchema.toJson(currentPlan)));
+		req.addProperty("requestedChange", instruction);
+		String raw = chat(
+				Prompts.CHATBOT_REFINE_SYSTEM,
+				GSON.toJson(req),
+				PlanSchema.toJsonSchema(),
+				config.planTimeoutSec(),
+				0.25);
+		try {
+			BuildPlan parsed = PlanSchema.fromJson(stripCodeFences(raw));
+			if (parsed == null) {
+				throw new PlannerException("Ollama returned empty refined BuildPlan");
+			}
+			return parsed;
+		} catch (JsonSyntaxException e) {
+			throw new PlannerException("Malformed refined BuildPlan JSON: " + e.getMessage(), e);
+		}
 	}
 
 	private String chat(String systemPrompt, String userPrompt, JsonObject formatSchema, int timeoutSec)

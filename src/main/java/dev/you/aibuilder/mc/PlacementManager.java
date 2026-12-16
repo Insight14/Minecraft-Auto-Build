@@ -34,10 +34,14 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 
+import java.util.LinkedHashMap;
 import java.util.Set;
 
 import java.util.ArrayList;
@@ -56,11 +60,23 @@ public final class PlacementManager {
 	private record ActiveBuild(String planId, BatchId batchId, String dimensionId, UUID playerId) {
 	}
 
+	public record LastBuildContext(
+			String planId,
+			BuildPlan plan,
+			String biomeId,
+			BlockCoord origin,
+			Facing facing,
+			long designSeed,
+			List<Placement> relativePlacements,
+			boolean previewOnly) {
+	}
+
 	private final UndoStack undoStack = new UndoStack();
 	private final PendingPreviewStore pendingPreviews = new PendingPreviewStore();
 	private final Map<String, PlacementQueue> queuesByDimension = new HashMap<>();
 	private final Map<ServerLevel, ServerWorldBlockAccess> worldAdapters = new HashMap<>();
 	private final Map<String, ActiveBuild> activeBuildsByPlanId = new HashMap<>();
+	private final Map<UUID, LastBuildContext> lastBuildByPlayer = new HashMap<>();
 	private final AtomicLong planSequence = new AtomicLong(1L);
 	private int configuredBlocksPerTick = PlacementQueue.DEFAULT_BLOCKS_PER_TICK;
 
@@ -179,10 +195,27 @@ public final class PlacementManager {
 			BuildPlan plan,
 			Blueprint blueprint,
 			String statusNote) {
+		return sendBlueprintPreview(player, origin, facing, biomeId, plan, blueprint, statusNote, 0L);
+	}
+
+	public PendingPreview sendBlueprintPreview(
+			ServerPlayer player,
+			BlockCoord origin,
+			Facing facing,
+			String biomeId,
+			BuildPlan plan,
+			Blueprint blueprint,
+			String statusNote,
+			long designSeed) {
 		ServerLevel level = player.serverLevel();
 		String dimensionId = dimensionId(level);
 		String planId = "plan-" + planSequence.getAndIncrement();
-		return publishBlueprintPreview(player, planId, dimensionId, origin, facing, biomeId, plan, blueprint, statusNote);
+		PendingPreview pp = publishBlueprintPreview(player, planId, dimensionId, origin, facing, biomeId, plan, blueprint, statusNote);
+		if (plan != null) {
+			lastBuildByPlayer.put(player.getUUID(), new LastBuildContext(
+					planId, plan, biomeId, origin, facing, designSeed, pp.relativePlacements(), true));
+		}
+		return pp;
 	}
 
 	public PendingPreview sendBlueprintPreview(ServerPlayer player, BlockCoord origin, Facing facing, Blueprint blueprint) {
@@ -352,9 +385,91 @@ public final class PlacementManager {
 				});
 
 		ServerPlayNetworking.send(player, new AiBuilderPackets.ClearPreviewPayload(preview.planId()));
+		LastBuildContext prev = lastBuildByPlayer.get(player.getUUID());
+		if (prev != null) {
+			lastBuildByPlayer.put(player.getUUID(), new LastBuildContext(
+					preview.planId(), prev.plan(), prev.biomeId(), prev.origin(),
+					prev.facing(), prev.designSeed(), preview.relativePlacements(), false));
+		}
 		player.sendSystemMessage(Component.literal(String.format(
 				"Confirmed %s (%d blocks queued as %s).",
 				preview.planId(), totalBlocks, batchId.id())));
+	}
+
+	public Optional<LastBuildContext> lastBuildForPlayer(UUID playerId) {
+		return Optional.ofNullable(lastBuildByPlayer.get(playerId));
+	}
+
+	public BatchId enqueueDirectEdit(ServerLevel level, String label, List<Placement> placements) {
+		String dimensionId = dimensionId(level);
+		BatchId batchId = BatchId.next(label);
+		queueFor(dimensionId).enqueue(batchId, dimensionId, placements);
+		return batchId;
+	}
+
+	public void applyChatbotPlanUpdate(
+			ServerPlayer player,
+			LastBuildContext prev,
+			BuildPlan updatedPlan,
+			Blueprint compiled) {
+		ServerLevel level = player.serverLevel();
+		if (prev.previewOnly()) {
+			publishBlueprintPreview(
+					player,
+					prev.planId(),
+					dimensionId(level),
+					prev.origin(),
+					prev.facing(),
+					prev.biomeId(),
+					updatedPlan,
+					compiled,
+					"Chatbot updated preview (" + compiled.totalBlocks() + " blocks)");
+			lastBuildByPlayer.put(player.getUUID(), new LastBuildContext(
+					prev.planId(), updatedPlan, prev.biomeId(), prev.origin(), prev.facing(),
+					prev.designSeed(), compiled.allRelativePlacements(prev.facing()), true));
+			return;
+		}
+		// Replace the already-placed AI build cleanly: undo previous batch if available, then enqueue updated blueprint
+		undoLast(player.server);
+		BatchId batchId = enqueueBlueprint(level, prev.origin(), prev.facing(), "chatbot_update", compiled);
+		lastBuildByPlayer.put(player.getUUID(), new LastBuildContext(
+				batchId.id(), updatedPlan, prev.biomeId(), prev.origin(), prev.facing(),
+				prev.designSeed(), compiled.allRelativePlacements(prev.facing()), false));
+	}
+
+	public int giveUsedBlocksToPlayer(ServerPlayer player) {
+		LastBuildContext ctx = lastBuildByPlayer.get(player.getUUID());
+		if (ctx == null || ctx.relativePlacements().isEmpty()) {
+			return 0;
+		}
+		Map<Item, Integer> itemCounts = new LinkedHashMap<>();
+		for (Placement p : ctx.relativePlacements()) {
+			String raw = p.stateSpec();
+			if (raw == null || raw.isBlank()) continue;
+			int br = raw.indexOf('[');
+			String baseId = br >= 0 ? raw.substring(0, br) : raw;
+			ResourceLocation loc = ResourceLocation.tryParse(PlanValidator.normalizeBlockId(baseId));
+			if (loc == null || !BuiltInRegistries.BLOCK.containsKey(loc)) continue;
+			Block blk = BuiltInRegistries.BLOCK.get(loc);
+			Item item = blk.asItem();
+			if (item == Items.AIR) continue;
+			itemCounts.merge(item, 1, Integer::sum);
+		}
+		int givenStacks = 0;
+		for (Map.Entry<Item, Integer> entry : itemCounts.entrySet()) {
+			Item item = entry.getKey();
+			int maxStack = Math.max(1, item.getDefaultMaxStackSize());
+			int qty = Math.min(maxStack, entry.getValue());
+			if (player.getInventory().add(new ItemStack(item, qty))) {
+				givenStacks++;
+			}
+		}
+		return givenStacks;
+	}
+
+	public void clearPlayerInventory(ServerPlayer player) {
+		player.getInventory().clearContent();
+		player.containerMenu.broadcastChanges();
 	}
 
 	public void handleCancelBuild(ServerPlayer player, String planId) {
@@ -432,6 +547,7 @@ public final class PlacementManager {
 		queuesByDimension.clear();
 		worldAdapters.clear();
 		activeBuildsByPlanId.clear();
+		lastBuildByPlayer.clear();
 		pendingPreviews.clearAll();
 		undoStack.clear();
 	}

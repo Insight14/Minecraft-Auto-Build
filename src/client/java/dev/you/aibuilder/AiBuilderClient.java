@@ -2,15 +2,19 @@ package dev.you.aibuilder;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.Command;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import dev.you.aibuilder.config.AiBuilderConfig;
 import dev.you.aibuilder.llm.BuildIntent;
 import dev.you.aibuilder.llm.OllamaBackend;
 import dev.you.aibuilder.mc.ClientWorldQuery;
 import dev.you.aibuilder.net.AiBuilderPackets.BuildProgressPayload;
 import dev.you.aibuilder.net.AiBuilderPackets.CancelBuildPayload;
+import dev.you.aibuilder.net.AiBuilderPackets.ChatbotRequestPayload;
+import dev.you.aibuilder.net.AiBuilderPackets.ChatbotResponsePayload;
 import dev.you.aibuilder.net.AiBuilderPackets.ClearPreviewPayload;
 import dev.you.aibuilder.net.AiBuilderPackets.ConfigSyncPayload;
 import dev.you.aibuilder.net.AiBuilderPackets.ConfirmBuildPayload;
+import dev.you.aibuilder.net.AiBuilderPackets.InventoryActionPayload;
 import dev.you.aibuilder.net.AiBuilderPackets.PlanPreviewPayload;
 import dev.you.aibuilder.net.AiBuilderPackets.PlanRequestPayload;
 import dev.you.aibuilder.net.AiBuilderPackets.PlotInfo;
@@ -37,6 +41,7 @@ import dev.you.aibuilder.track.Suggestion;
 import dev.you.aibuilder.track.SuggestionEngine;
 import dev.you.aibuilder.ui.AgentScreen;
 import dev.you.aibuilder.ui.AgentSessionState;
+import dev.you.aibuilder.ui.ChatbotScreen;
 import dev.you.aibuilder.ui.ProgressHud;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
@@ -274,6 +279,9 @@ public class AiBuilderClient implements ClientModInitializer {
 				context.client().execute(() -> SESSION_STATE.onSeedSearchResult(
 						payload.statusText(), payload.done(), payload.results())));
 
+		ClientPlayNetworking.registerGlobalReceiver(ChatbotResponsePayload.TYPE, (payload, context) ->
+				context.client().execute(() -> SESSION_STATE.onChatResponseReceived(payload.reply())));
+
 		ClientPlayNetworking.registerGlobalReceiver(ConfigSyncPayload.TYPE, (payload, context) ->
 				context.client().execute(() -> applyClientConfig(
 						new OllamaBackend.Config(
@@ -311,6 +319,18 @@ public class AiBuilderClient implements ClientModInitializer {
 								Minecraft.getInstance().setScreen(new AgentScreen(SESSION_STATE)));
 						return Command.SINGLE_SUCCESS;
 					}));
+			dispatcher.register(ClientCommandManager.literal("chatbot")
+					.executes(ctx -> {
+						Minecraft.getInstance().execute(() ->
+								Minecraft.getInstance().setScreen(new ChatbotScreen(SESSION_STATE)));
+						return Command.SINGLE_SUCCESS;
+					})
+					.then(ClientCommandManager.argument("message", StringArgumentType.greedyString())
+							.executes(ctx -> {
+								String msg = StringArgumentType.getString(ctx, "message");
+								sendChatMessage(msg);
+								return Command.SINGLE_SUCCESS;
+							})));
 			dispatcher.register(ClientCommandManager.literal("aiconfirm")
 					.executes(ctx -> {
 						if (!confirmActivePreview()) {
@@ -333,8 +353,24 @@ public class AiBuilderClient implements ClientModInitializer {
 	}
 
 	public static void requestPlan(String description) {
+		requestPlan(description, SESSION_STATE.targetWidth(), SESSION_STATE.targetDepth());
+	}
+
+	public static void requestPlan(String description, int hintWidth, int hintDepth) {
 		SESSION_STATE.onPlanningStarted(description, "Planning '" + description + "'...");
-		ClientPlayNetworking.send(new PlanRequestPayload(description, SESSION_STATE.selectedPlotId(), 96, 15, 13));
+		ClientPlayNetworking.send(new PlanRequestPayload(description, SESSION_STATE.selectedPlotId(), 96, hintWidth, hintDepth));
+	}
+
+	public static void sendChatMessage(String message) {
+		if (message == null || message.isBlank()) {
+			return;
+		}
+		SESSION_STATE.onChatMessageSent(message);
+		ClientPlayNetworking.send(new ChatbotRequestPayload(message));
+	}
+
+	public static void sendInventoryAction(String action) {
+		ClientPlayNetworking.send(new InventoryActionPayload(action));
 	}
 
 	public static void requestScout(int radius) {

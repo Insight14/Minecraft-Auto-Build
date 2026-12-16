@@ -299,10 +299,11 @@ public final class BuildVariation {
 
 	public static BuildPlan enforcePromptIntent(String description, BuildPlan plan, SiteContext site, long seed) {
 		String desc = description == null ? "" : description.toLowerCase(Locale.ROOT);
+		PromptTraitClassifier.TraitProfile traits = PromptTraitClassifier.classify(description);
 		Random rng = new Random(seed == 0L ? 42L : seed);
 
 		boolean wantsTreehouse = plan.isTreehouse()
-				|| desc.contains("treehouse") || desc.contains("tree house")
+				|| "treehouse".equals(traits.primaryArchetype())
 				|| (desc.contains("leaves") && desc.contains("branch"))
 				|| desc.contains("canopy roof");
 		if (wantsTreehouse) {
@@ -311,8 +312,8 @@ public final class BuildVariation {
 			String leaf = desc.contains("cherry") ? "cherry_leaves"
 					: (desc.contains("spruce") ? "spruce_leaves"
 					: (desc.contains("oak") ? "oak_leaves" : "azalea_leaves"));
-			String stairs = desc.contains("spiral") ? "spiral_outside"
-					: ((desc.contains("ladder") || desc.contains("stem")) ? "ladder_inside" : (rng.nextBoolean() ? "ladder_inside" : "spiral_outside"));
+			String stairs = traits.spiral() ? "spiral_outside"
+					: (traits.ladder() ? "ladder_inside" : (rng.nextBoolean() ? "ladder_inside" : "spiral_outside"));
 			String canopy = desc.contains("umbrella") ? "leaf_umbrella"
 					: (desc.contains("dome") ? "leaf_dome" : (plan.treehouse() != null ? plan.treehouse().canopyStyle() : "leaf_cone"));
 			List<BranchPod> pods = (plan.treehouse() != null && plan.treehouse().pods() != null && !plan.treehouse().pods().isEmpty())
@@ -329,7 +330,7 @@ public final class BuildVariation {
 					leaf,
 					pods,
 					true,
-					true);
+					traits.nature() || true);
 			DetailSpec ds = new DetailSpec(true, false, false, false, true, true, false);
 			return new BuildPlan(
 					plan.name(), "rustic", plan.footprint(),
@@ -342,21 +343,40 @@ public final class BuildVariation {
 
 		boolean wantsModern = "modern".equalsIgnoreCase(plan.style())
 				|| "modern".equalsIgnoreCase(plan.archetype())
-				|| desc.contains("modern") || desc.contains("villa") || desc.contains("pool");
+				|| "modern".equals(traits.primaryArchetype())
+				|| traits.pool();
 		if (wantsModern) {
 			List<WingSpec> wings = (plan.wings() == null || plan.wings().isEmpty())
 					? List.of(new WingSpec(4, plan.floors().getFirst().height(), -1, 7, 7, 4,
 							"flat", "white_concrete", "gray_concrete", "quartz_stairs"))
 					: plan.wings();
 			DetailSpec ds = new DetailSpec(false, false, false, false, false, false,
-					desc.contains("pool") || (plan.details() != null && plan.details().pool()) || rng.nextBoolean());
+					traits.pool() || (plan.details() != null && plan.details().pool()));
 			return new BuildPlan(
 					plan.name(), "modern", plan.footprint(), plan.foundation(), plan.floors(),
 					new Roof("flat", "quartz_stairs", 1, "auto"),
 					plan.openings(), plan.interior(),
 					"modern", wings, List.of(), null, ds);
 		}
-		return plan;
+
+		// Respect wraparound / hillside / nature traits cleanly on cabins & houses
+		List<PorchSpec> porches = plan.porches();
+		if ((traits.wraparound() || traits.hillside()) && (porches == null || porches.isEmpty())) {
+			porches = List.of(new PorchSpec("south", 3, traits.hillside() ? 2 : 0, true, traits.cozy(), true));
+		}
+		DetailSpec ds = new DetailSpec(
+				true,
+				true,
+				traits.nature() || traits.cozy(),
+				true,
+				"rustic".equalsIgnoreCase(plan.style()) || "medieval".equalsIgnoreCase(plan.style()),
+				false,
+				false);
+		return new BuildPlan(
+				plan.name(), plan.style(), plan.footprint(), plan.foundation(), plan.floors(),
+				plan.roof(), plan.openings(), plan.interior(),
+				"cabin".equals(traits.primaryArchetype()) ? "cabin" : plan.archetype(),
+				plan.wings(), porches, null, ds);
 	}
 
 	private static List<WingSpec> varyWings(BuildPlan base, int w, int d, BiomePalette bp, Random rng) {

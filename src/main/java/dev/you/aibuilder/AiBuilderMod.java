@@ -17,6 +17,7 @@ import dev.you.aibuilder.llm.PlanPipeline.UniquePlanResult;
 import dev.you.aibuilder.llm.SiteContext;
 import dev.you.aibuilder.llm.SiteContext.PaletteSummary;
 import dev.you.aibuilder.llm.SiteContext.PlotSummary;
+import dev.you.aibuilder.mc.ChatbotManager;
 import dev.you.aibuilder.mc.PlacementManager;
 import dev.you.aibuilder.mc.ScoutManager;
 import dev.you.aibuilder.mc.ScoutManager.ScoutedContext;
@@ -124,6 +125,23 @@ public class AiBuilderMod implements ModInitializer {
 		ServerPlayNetworking.registerGlobalReceiver(
 				AiBuilderPackets.SuggestionAcceptPayload.TYPE,
 				(payload, context) -> PLACEMENT_MANAGER.handleAcceptSuggestion(context.player(), payload));
+		ServerPlayNetworking.registerGlobalReceiver(
+				AiBuilderPackets.ChatbotRequestPayload.TYPE,
+				(payload, context) -> {
+					ensureLlmExecutor();
+					ChatbotManager.handleChatMessage(
+							context.server(),
+							context.player(),
+							payload.message(),
+							OLLAMA_BACKEND,
+							PLACEMENT_MANAGER,
+							new PlanValidator(blockRegistry(), Palettes.allKnownBlocks(), config.build().maxBlocksPerPlan()),
+							LLM_LOG,
+							llmExecutor);
+				});
+		ServerPlayNetworking.registerGlobalReceiver(
+				AiBuilderPackets.InventoryActionPayload.TYPE,
+				(payload, context) -> handleInventoryAction(context.player(), payload.action()));
 
 		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
 				ServerPlayNetworking.send(handler.getPlayer(), toConfigSyncPayload(config)));
@@ -176,6 +194,20 @@ public class AiBuilderMod implements ModInitializer {
 										.executes(AiBuilderMod::handleSeedsCommand)))
 						.then(Commands.literal("debug").executes(AiBuilderMod::handleDebugCommand))
 						.then(Commands.literal("undo").executes(AiBuilderMod::handleUndoCommand))
+						.then(Commands.literal("kit").executes(ctx -> {
+							ServerPlayer p = ctx.getSource().getPlayer();
+							if (p != null) {
+								handleInventoryAction(p, "give_used_blocks");
+							}
+							return Command.SINGLE_SUCCESS;
+						}))
+						.then(Commands.literal("clearinv").executes(ctx -> {
+							ServerPlayer p = ctx.getSource().getPlayer();
+							if (p != null) {
+								handleInventoryAction(p, "clear_inventory");
+							}
+							return Command.SINGLE_SUCCESS;
+						}))
 						.then(Commands.literal("config")
 								.then(Commands.literal("reload").executes(AiBuilderMod::handleConfigReloadCommand)))));
 		LOGGER.info("Minecraft AI Builder initialized (common/server).");
@@ -533,7 +565,7 @@ public class AiBuilderMod implements ModInitializer {
 						player.sendSystemMessage(Component.literal("[Debug] Plan JSON: " + lastDebugPlanJson));
 					}
 					PLACEMENT_MANAGER.sendBlueprintPreview(
-							player, origin, facing, biomeId, plan, blueprint, result.summaryMessage());
+							player, origin, facing, biomeId, plan, blueprint, result.summaryMessage(), result.designSeed());
 				} else if (player == null) {
 					BatchId batchId = PLACEMENT_MANAGER.enqueueBlueprint(level, origin, facing, "ai_build", blueprint);
 					source.sendSuccess(
@@ -652,6 +684,25 @@ public class AiBuilderMod implements ModInitializer {
 			default -> basePos.getZ() - (depth / 2);
 		};
 		return new BlockCoord(originX, originY, originZ);
+	}
+
+	private static void handleInventoryAction(ServerPlayer player, String action) {
+		if (player == null || action == null) {
+			return;
+		}
+		if ("give_used_blocks".equalsIgnoreCase(action)) {
+			int stacks = PLACEMENT_MANAGER.giveUsedBlocksToPlayer(player);
+			if (stacks > 0) {
+				player.sendSystemMessage(Component.literal(
+						"Added " + stacks + " stack(s) of used build blocks to your inventory."));
+			} else {
+				player.sendSystemMessage(Component.literal(
+						"No active or completed AI build found yet to copy blocks from."));
+			}
+		} else if ("clear_inventory".equalsIgnoreCase(action)) {
+			PLACEMENT_MANAGER.clearPlayerInventory(player);
+			player.sendSystemMessage(Component.literal("Cleared your inventory."));
+		}
 	}
 
 	private static int handleConfigReloadCommand(CommandContext<CommandSourceStack> ctx) {

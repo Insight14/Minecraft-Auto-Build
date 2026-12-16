@@ -64,7 +64,7 @@ public final class PlanCompiler {
 
 		if (designSeed != 0L || hasComposableFeatures) {
 			addIfNonEmpty(steps, "Pro detailing", ProDetailing.generate(plan, palette, designSeed));
-			if (designSeed != 0L) {
+			if (designSeed != 0L && !"modern".equalsIgnoreCase(plan.resolvedArchetype())) {
 				addIfNonEmpty(steps, "Exterior details", ExteriorDetails.generate(plan, palette, designSeed));
 			}
 		}

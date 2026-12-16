@@ -76,6 +76,14 @@ public final class AgentSessionState {
 	private String activeSuggestionLabel = "";
 	private String inferredIntentLabel = "";
 	private long autocompleteNoticeTimestampMs = 0L;
+	private int targetWidth = 15;
+	private int targetDepth = 13;
+	private int sizePresetIdx = 1; // 0=Small, 1=Medium, 2=Large
+	private final List<ChatEntry> chatEntries = new ArrayList<>();
+	private boolean chatBusy = false;
+
+	public record ChatEntry(boolean user, String text) {
+	}
 
 	public synchronized void onPlanningStarted(String prompt, String status) {
 		this.lastPrompt = prompt == null ? "" : prompt;
@@ -287,6 +295,72 @@ public final class AgentSessionState {
 		this.activeSuggestionLabel = "";
 		this.inferredIntentLabel = "";
 		this.autocompleteNoticeTimestampMs = 0L;
+		this.chatEntries.clear();
+		this.chatBusy = false;
+	}
+
+	public synchronized int targetWidth() {
+		return targetWidth;
+	}
+
+	public synchronized int targetDepth() {
+		return targetDepth;
+	}
+
+	public synchronized int sizePresetIdx() {
+		return sizePresetIdx;
+	}
+
+	public synchronized void setTargetDimensions(int w, int d) {
+		this.targetWidth = Math.max(5, Math.min(31, w));
+		this.targetDepth = Math.max(5, Math.min(31, d));
+	}
+
+	public synchronized void applySizePreset(int idx) {
+		this.sizePresetIdx = Math.max(0, Math.min(2, idx));
+		switch (this.sizePresetIdx) {
+			case 0 -> {
+				this.targetWidth = 9;
+				this.targetDepth = 7;
+			}
+			case 2 -> {
+				this.targetWidth = 19;
+				this.targetDepth = 15;
+			}
+			default -> {
+				this.targetWidth = 15;
+				this.targetDepth = 13;
+			}
+		}
+	}
+
+	public synchronized void onChatMessageSent(String text) {
+		if (text == null || text.isBlank()) return;
+		chatEntries.add(new ChatEntry(true, text));
+		trimChat();
+		chatBusy = true;
+	}
+
+	public synchronized void onChatResponseReceived(String reply) {
+		chatBusy = false;
+		if (reply != null && !reply.isBlank()) {
+			chatEntries.add(new ChatEntry(false, reply));
+			trimChat();
+		}
+	}
+
+	public synchronized boolean isChatBusy() {
+		return chatBusy;
+	}
+
+	public synchronized List<ChatEntry> chatEntriesSnapshot() {
+		return List.copyOf(chatEntries);
+	}
+
+	private void trimChat() {
+		while (chatEntries.size() > 40) {
+			chatEntries.removeFirst();
+		}
 	}
 
 	public synchronized void updateAutocomplete(

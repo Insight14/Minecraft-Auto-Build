@@ -1,5 +1,30 @@
 # Progress Log
 
+## In-Game Chatbot (/chatbot), Trait Classifier, UI Enhancements & Door/Pool/Interior Fixes
+- **Date**: 2026-12-16
+- **What was done**:
+  - **Visual & Spatial Bug Fixes (from in-game screenshots)**:
+    - `ProDetailing` now protects door corridors (`Openings.primaryDoors`), restricts window shutters/flower boxes to non-door walls, places brick chimneys & modern pools exclusively on non-door walls, and clears `air` above pool basins so terrain grass never leaks into water.
+    - `WingAndPorchGenerator` creates matching upper deck doorways when elevated porches (`elevationY > 0`) meet house walls and clears staircase headspace.
+    - `Walls` automatically adds panoramic floor-to-ceiling `glass_pane` curtain bands across both ground and upper stories of `modern` builds instead of blank flat walls.
+    - `Interior` now uses spaced corner/perimeter zoning (`carpet`/`table` center anchors + multi-story upstairs bedroom/study placement).
+  - **Keyword/Trait Clustering (`PromptTraitClassifier`)**:
+    - Implemented pure-Java weighted nearest-centroid & decision-tree trait classifier over synonym clusters (`treehouse`, `modern`, `cabin`, `house`, `hillside`, `wraparound`, `spiral`, `ladder`, `nature`, `cozy`, `pool`, `glass_balcony`, `sizeTier`) with negation handling (`"without pool"`), wired into `PlanPipeline`, `BuildVariation.enforcePromptIntent`, and `TemplateFallback`.
+  - **Agent UI Upgrades (`AgentScreen`, `AgentSessionState`, `AiBuilderClient`)**:
+    - Added **`[X]` Clear Prompt** button next to the prompt box.
+    - Added pre-plan **Size Metrics controls** (`Size: [S|M|L]` and `W: [-][+]` / `D: [-][+]`) sent via `PlanRequestPayload`.
+    - Added **`[Give Blocks]`** and safe two-click **`[Clear Inv]`** inventory buttons (plus `/ai kit` & `/ai clearinv` commands in `AiBuilderMod` backed by `PlacementManager.giveUsedBlocksToPlayer` & `clearPlayerInventory`).
+  - **Interactive In-Game Chatbot (`/chatbot`, `ChatbotScreen`, `ChatbotPlanner`, `ChatbotManager`)**:
+    - Added `ChatbotRequestPayload`, `ChatbotResponsePayload`, `InventoryActionPayload`, and client `/chatbot` / `/chatbot <message>` commands plus `[Chat]` button in `AgentScreen`.
+    - Supports editing BOTH the player's last AI-generated build (`OllamaBackend.refinePlan`) AND any nearby player-built or existing structure (`REPLACE_BLOCK`, `CLEAR_BLOCKS`, `ADD_LANTERNS`, `ADD_STAIRS_UP`, `ADD_FENCE_PERIMETER`, `ADD_DOORWAY`, `UNDO`, `GIVE_USED_BLOCKS`) with deterministic fallback and full `UndoStack` (`U` / `/ai undo`) support.
+  - Added `TraitAndChatbotAndDetailingTest` (`3` tests).
+- **Verification**:
+  - `./gradlew remapJar test --tests "*Test" --tests "!LiveOllamaIntegrationTest"`: **`60` unit tests passed (`0` failures, `0` skipped)** and `remapJar` built cleanly.
+  - `./gradlew runClient --no-daemon`: launched MC `1.21.1` cleanly (`CLIENT_INIT_OK=True`).
+  - `./gradlew runServer --no-daemon`: planned & built `'Rustic Mangrove Hillside Cabin'` (`1905` blocks, `0` warnings) and restored `1505` blocks via `ai undo`.
+- **Known issues**:
+  - None.
+
 ## Pro-Builder Composable DSL v2 — Treehouses, Multi-Wing Houses, Cabins & Modern Villas
 - **Date**: 2026-12-16
 - **What was done**:

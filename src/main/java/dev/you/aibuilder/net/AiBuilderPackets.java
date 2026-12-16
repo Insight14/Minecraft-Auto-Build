@@ -33,6 +33,7 @@ public final class AiBuilderPackets {
 		PayloadTypeRegistry.playS2C().register(ScoutResultPayload.TYPE, ScoutResultPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playS2C().register(SeedResultPayload.TYPE, SeedResultPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playS2C().register(ConfigSyncPayload.TYPE, ConfigSyncPayload.STREAM_CODEC);
+		PayloadTypeRegistry.playS2C().register(ChatbotResponsePayload.TYPE, ChatbotResponsePayload.STREAM_CODEC);
 		PayloadTypeRegistry.playC2S().register(PlanRequestPayload.TYPE, PlanRequestPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playC2S().register(ConfirmBuildPayload.TYPE, ConfirmBuildPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playC2S().register(CancelBuildPayload.TYPE, CancelBuildPayload.STREAM_CODEC);
@@ -41,6 +42,8 @@ public final class AiBuilderPackets {
 		PayloadTypeRegistry.playC2S().register(ScoutRequestPayload.TYPE, ScoutRequestPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playC2S().register(SeedSearchRequestPayload.TYPE, SeedSearchRequestPayload.STREAM_CODEC);
 		PayloadTypeRegistry.playC2S().register(SuggestionAcceptPayload.TYPE, SuggestionAcceptPayload.STREAM_CODEC);
+		PayloadTypeRegistry.playC2S().register(ChatbotRequestPayload.TYPE, ChatbotRequestPayload.STREAM_CODEC);
+		PayloadTypeRegistry.playC2S().register(InventoryActionPayload.TYPE, InventoryActionPayload.STREAM_CODEC);
 	}
 
 	public record PlanRequestPayload(
@@ -587,6 +590,71 @@ public final class AiBuilderPackets {
 					buf.readVarInt(),
 					buf.readFloat(),
 					buf.readVarInt());
+		}
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
+	public record ChatbotRequestPayload(String message) implements CustomPacketPayload {
+		public static final Type<ChatbotRequestPayload> TYPE =
+				new Type<>(ResourceLocation.fromNamespaceAndPath(AiBuilderMod.MOD_ID, "chatbot_request"));
+
+		public static final StreamCodec<RegistryFriendlyByteBuf, ChatbotRequestPayload> STREAM_CODEC =
+				CustomPacketPayload.codec(ChatbotRequestPayload::write, ChatbotRequestPayload::read);
+
+		private void write(RegistryFriendlyByteBuf buf) {
+			buf.writeUtf(message);
+		}
+
+		private static ChatbotRequestPayload read(RegistryFriendlyByteBuf buf) {
+			return new ChatbotRequestPayload(buf.readUtf());
+		}
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
+	public record ChatbotResponsePayload(String reply, String statusTag, boolean success) implements CustomPacketPayload {
+		public static final Type<ChatbotResponsePayload> TYPE =
+				new Type<>(ResourceLocation.fromNamespaceAndPath(AiBuilderMod.MOD_ID, "chatbot_response"));
+
+		public static final StreamCodec<RegistryFriendlyByteBuf, ChatbotResponsePayload> STREAM_CODEC =
+				CustomPacketPayload.codec(ChatbotResponsePayload::write, ChatbotResponsePayload::read);
+
+		private void write(RegistryFriendlyByteBuf buf) {
+			buf.writeUtf(reply);
+			buf.writeUtf(statusTag);
+			buf.writeBoolean(success);
+		}
+
+		private static ChatbotResponsePayload read(RegistryFriendlyByteBuf buf) {
+			return new ChatbotResponsePayload(buf.readUtf(), buf.readUtf(), buf.readBoolean());
+		}
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
+	public record InventoryActionPayload(String action) implements CustomPacketPayload {
+		public static final Type<InventoryActionPayload> TYPE =
+				new Type<>(ResourceLocation.fromNamespaceAndPath(AiBuilderMod.MOD_ID, "inventory_action"));
+
+		public static final StreamCodec<RegistryFriendlyByteBuf, InventoryActionPayload> STREAM_CODEC =
+				CustomPacketPayload.codec(InventoryActionPayload::write, InventoryActionPayload::read);
+
+		private void write(RegistryFriendlyByteBuf buf) {
+			buf.writeUtf(action);
+		}
+
+		private static InventoryActionPayload read(RegistryFriendlyByteBuf buf) {
+			return new InventoryActionPayload(buf.readUtf());
 		}
 
 		@Override

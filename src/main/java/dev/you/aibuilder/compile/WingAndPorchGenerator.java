@@ -271,8 +271,24 @@ public final class WingAndPorchGenerator {
 							default -> "east";
 						};
 						map.put(pos, stairBlock + "[facing=" + riseDir + ",half=bottom,shape=straight,waterlogged=false]");
+						map.put(pos.offset(0, 1, 0), "minecraft:air");
+						map.put(pos.offset(0, 2, 0), "minecraft:air");
 					}
 				}
+			}
+
+			// When an elevated porch covers wall `W`, punch a matching door directly onto the elevated deck!
+			if (elevY > 0) {
+				int doorSlot = ("north".equals(wall) || "south".equals(wall)) ? w / 2 : d / 2;
+				BlockCoord deckDoor = switch (wall) {
+					case "south" -> new BlockCoord(doorSlot, elevY + 1, d - 1);
+					case "north" -> new BlockCoord(doorSlot, elevY + 1, 0);
+					case "east" -> new BlockCoord(w - 1, elevY + 1, doorSlot);
+					default -> new BlockCoord(0, elevY + 1, doorSlot);
+				};
+				String doorBlock = FoundationGenerator.resolveBlock(palette.door(), "minecraft:oak_door");
+				map.put(deckDoor, doorBlock + "[facing=" + wall + ",half=lower,hinge=left,open=false,powered=false]");
+				map.put(deckDoor.offset(0, 1, 0), doorBlock + "[facing=" + wall + ",half=upper,hinge=left,open=false,powered=false]");
 			}
 		}
 

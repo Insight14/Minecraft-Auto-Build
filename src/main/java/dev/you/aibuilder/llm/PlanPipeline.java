@@ -8,6 +8,7 @@ import dev.you.aibuilder.plan.BuildVariation.UniqueOutcome;
 import dev.you.aibuilder.plan.PlanSchema;
 import dev.you.aibuilder.plan.PlanValidator;
 import dev.you.aibuilder.plan.PlanValidator.ValidationResult;
+import dev.you.aibuilder.plan.PromptTraitClassifier;
 
 import java.util.Objects;
 
@@ -139,8 +140,9 @@ public final class PlanPipeline {
 			double minUniquenessRatio,
 			RecentBuildHistory history) {
 		long seed = executionSeed == 0L ? BuildVariation.nextExecutionSeed() : executionSeed;
+		String traitHint = PromptTraitClassifier.classify(description).toPromptSummary();
 		SiteContext hintedSite = site != null
-				? site.withVariationHint(BuildVariation.promptVariationHint(seed))
+				? site.withVariationHint(BuildVariation.promptVariationHint(seed) + " Traits: [" + traitHint + "]")
 				: null;
 		PlanResult baseResult = generate(description, hintedSite);
 		UniqueOutcome outcome = BuildVariation.ensureUnique(

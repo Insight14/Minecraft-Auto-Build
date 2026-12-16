@@ -8,6 +8,7 @@ import dev.you.aibuilder.plan.Footprint;
 import dev.you.aibuilder.plan.Foundation;
 import dev.you.aibuilder.plan.Opening;
 import dev.you.aibuilder.plan.PlanValidator;
+import dev.you.aibuilder.plan.PromptTraitClassifier;
 import dev.you.aibuilder.plan.Roof;
 import dev.you.aibuilder.plan.TemplateLibrary;
 
@@ -34,15 +35,16 @@ public final class TemplateFallback {
 	}
 
 	static String chooseTemplateName(String description, SiteContext site) {
+		PromptTraitClassifier.TraitProfile profile = PromptTraitClassifier.classify(description);
 		String text = description == null ? "" : description.toLowerCase(Locale.ROOT);
-		if (text.contains("tree") || text.contains("canopy") || text.contains("leaf") || text.contains("leaves") || text.contains("branch")) return "treehouse";
-		if (text.contains("modern") || text.contains("villa") || text.contains("quartz") || text.contains("pool") || text.contains("mansion")) return "modern_villa";
+		if ("treehouse".equals(profile.primaryArchetype())) return "treehouse";
+		if ("modern".equals(profile.primaryArchetype())) return "modern_villa";
 		if (text.contains("tower") || text.contains("watchtower") || text.contains("keep")) return "watchtower";
 		if (text.contains("longhouse") || text.contains("hall") || text.contains("barn")) return "longhouse";
 		if (text.contains("farm") || text.contains("manor") || text.contains("two-story") || text.contains("2 story")) return "farmhouse";
 		if (text.contains("stilt") || text.contains("dock") || text.contains("pier") || text.contains("swamp")) return "stilt_house";
 		if (text.contains("desert") || text.contains("sandstone") || text.contains("adobe") || text.contains("courtyard")) return "desert_house";
-		if (text.contains("cabin") || text.contains("lodge") || text.contains("log")) return "cabin";
+		if ("cabin".equals(profile.primaryArchetype()) || profile.hillside()) return "cabin";
 		if (text.contains("cottage") || text.contains("hut") || text.contains("cozy") || text.contains("house")) return "cottage";
 
 		if (site != null) {

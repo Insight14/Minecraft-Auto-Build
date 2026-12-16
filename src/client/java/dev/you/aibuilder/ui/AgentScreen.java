@@ -16,23 +16,31 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * IDE-style AI Builder screen: natural-language prompt, scouted plot picker, streaming step list,
- * preview confirm/cancel/regenerate, mid-build cancel, and quick plan-field edits.
+ * IDE-style AI Builder screen: natural-language prompt with quick clear, pre-plan size controls,
+ * scouted plot picker, streaming step list, preview controls, chatbot shortcut, and inventory kit helpers.
  */
 public final class AgentScreen extends Screen {
-	private static final int PANEL_WIDTH = 400;
-	private static final int PANEL_HEIGHT = 290;
-	private static final List<String> ROOF_CYCLE = List.of("gable", "hip", "shed", "flat");
+	private static final int PANEL_WIDTH = 432;
+	private static final int PANEL_HEIGHT = 316;
+	private static final List<String> ROOF_CYCLE = List.of("gable", "hip", "shed", "flat", "leaf_cone", "leaf_dome", "leaf_umbrella");
 	private static final List<String> STYLE_CYCLE = List.of("rustic", "medieval", "modern");
+	private static final List<String> SIZE_LABELS = List.of("S", "M", "L");
 
 	private final AgentSessionState state;
 
 	private EditBox promptBox;
 	private EditBox widthBox;
 	private EditBox depthBox;
+	private Button clearPromptBtn;
 	private Button planBtn;
 	private Button scoutBtn;
 	private Button seedsBtn;
+	private Button chatBtn;
+	private Button sizePresetBtn;
+	private Button sizeWMinusBtn;
+	private Button sizeWPlusBtn;
+	private Button sizeDMinusBtn;
+	private Button sizeDPlusBtn;
 	private Button confirmBtn;
 	private Button regenBtn;
 	private Button editBtn;
@@ -42,10 +50,13 @@ public final class AgentScreen extends Screen {
 	private Button roofCycleBtn;
 	private Button styleCycleBtn;
 	private Button viewJsonBtn;
+	private Button giveBlocksBtn;
+	private Button clearInvBtn;
 	private final List<Button> plotButtons = new ArrayList<>();
 
 	private boolean editMode = false;
 	private boolean showJson = false;
+	private boolean armedClearInv = false;
 	private int roofIdx = 0;
 	private int styleIdx = 0;
 
@@ -64,25 +75,85 @@ public final class AgentScreen extends Screen {
 		int left = (this.width - PANEL_WIDTH) / 2;
 		int top = (this.height - PANEL_HEIGHT) / 2;
 
-		promptBox = new EditBox(this.font, left + 12, top + 28, PANEL_WIDTH - 196, 20, Component.literal("Build or seed prompt"));
+		// Row 1: Prompt Box + [X] Clear + [Plan] [Scout] [Seeds] [Chat]
+		int row1Y = top + 24;
+		promptBox = new EditBox(this.font, left + 12, row1Y, PANEL_WIDTH - 232, 20, Component.literal("Build or seed prompt"));
 		promptBox.setMaxLength(200);
 		promptBox.setValue(state.lastPrompt());
 		addRenderableWidget(promptBox);
 
+		clearPromptBtn = Button.builder(Component.literal("X"), btn -> {
+			promptBox.setValue("");
+			setFocused(promptBox);
+		}).bounds(left + PANEL_WIDTH - 218, row1Y, 20, 20).build();
 		planBtn = Button.builder(Component.literal("Plan"), btn -> submitPrompt())
-				.bounds(left + PANEL_WIDTH - 178, top + 28, 48, 20)
+				.bounds(left + PANEL_WIDTH - 194, row1Y, 42, 20)
 				.build();
 		scoutBtn = Button.builder(Component.literal("Scout"), btn -> AiBuilderClient.requestScout(96))
-				.bounds(left + PANEL_WIDTH - 126, top + 28, 54, 20)
+				.bounds(left + PANEL_WIDTH - 148, row1Y, 46, 20)
 				.build();
 		seedsBtn = Button.builder(Component.literal("Seeds"), btn -> submitSeedSearch())
-				.bounds(left + PANEL_WIDTH - 68, top + 28, 56, 20)
+				.bounds(left + PANEL_WIDTH - 98, row1Y, 44, 20)
 				.build();
+		chatBtn = Button.builder(Component.literal("Chat"), btn -> {
+			if (this.minecraft != null) {
+				this.minecraft.setScreen(new ChatbotScreen(state));
+			}
+		}).bounds(left + PANEL_WIDTH - 50, row1Y, 38, 20).build();
+		addRenderableWidget(clearPromptBtn);
 		addRenderableWidget(planBtn);
 		addRenderableWidget(scoutBtn);
 		addRenderableWidget(seedsBtn);
+		addRenderableWidget(chatBtn);
 
-		int btnY = top + 54;
+		// Row 2: Pre-Plan Size Metrics Bar
+		int row2Y = top + 48;
+		sizePresetBtn = Button.builder(Component.literal("Size: " + SIZE_LABELS.get(state.sizePresetIdx())), btn -> {
+			int next = (state.sizePresetIdx() + 1) % SIZE_LABELS.size();
+			state.applySizePreset(next);
+			btn.setMessage(Component.literal("Size: " + SIZE_LABELS.get(state.sizePresetIdx())));
+		}).bounds(left + 12, row2Y, 56, 18).build();
+
+		sizeWMinusBtn = Button.builder(Component.literal("-"), btn ->
+				state.setTargetDimensions(state.targetWidth() - 2, state.targetDepth()))
+				.bounds(left + 96, row2Y, 18, 18).build();
+		sizeWPlusBtn = Button.builder(Component.literal("+"), btn ->
+				state.setTargetDimensions(state.targetWidth() + 2, state.targetDepth()))
+				.bounds(left + 136, row2Y, 18, 18).build();
+
+		sizeDMinusBtn = Button.builder(Component.literal("-"), btn ->
+				state.setTargetDimensions(state.targetWidth(), state.targetDepth() - 2))
+				.bounds(left + 186, row2Y, 18, 18).build();
+		sizeDPlusBtn = Button.builder(Component.literal("+"), btn ->
+				state.setTargetDimensions(state.targetWidth(), state.targetDepth() + 2))
+				.bounds(left + 226, row2Y, 18, 18).build();
+
+		giveBlocksBtn = Button.builder(Component.literal("Give Blocks"), btn -> {
+			armedClearInv = false;
+			updateClearInvLabel();
+			AiBuilderClient.sendInventoryAction("give_used_blocks");
+		}).bounds(left + PANEL_WIDTH - 178, row2Y, 80, 18).build();
+		clearInvBtn = Button.builder(Component.literal("Clear Inv"), btn -> {
+			if (!armedClearInv) {
+				armedClearInv = true;
+				updateClearInvLabel();
+			} else {
+				armedClearInv = false;
+				updateClearInvLabel();
+				AiBuilderClient.sendInventoryAction("clear_inventory");
+			}
+		}).bounds(left + PANEL_WIDTH - 94, row2Y, 82, 18).build();
+
+		addRenderableWidget(sizePresetBtn);
+		addRenderableWidget(sizeWMinusBtn);
+		addRenderableWidget(sizeWPlusBtn);
+		addRenderableWidget(sizeDMinusBtn);
+		addRenderableWidget(sizeDPlusBtn);
+		addRenderableWidget(giveBlocksBtn);
+		addRenderableWidget(clearInvBtn);
+
+		// Row 3: Build Preview Actions
+		int btnY = top + 70;
 		confirmBtn = Button.builder(Component.literal("Confirm"), btn -> AiBuilderClient.confirmActivePreview())
 				.bounds(left + 12, btnY, 64, 20)
 				.build();
@@ -99,7 +170,7 @@ public final class AgentScreen extends Screen {
 				.bounds(left + 234, btnY, 64, 20)
 				.build();
 		undoBtn = Button.builder(Component.literal("Undo"), btn -> AiBuilderClient.sendUndoRequest())
-				.bounds(left + 302, btnY, 86, 20)
+				.bounds(left + 302, btnY, 118, 20)
 				.build();
 
 		addRenderableWidget(confirmBtn);
@@ -109,7 +180,8 @@ public final class AgentScreen extends Screen {
 		addRenderableWidget(cancelBtn);
 		addRenderableWidget(undoBtn);
 
-		int editY = top + 80;
+		// Optional inline preview edit bar (Row 4)
+		int editY = top + 96;
 		widthBox = new EditBox(this.font, left + 48, editY, 34, 18, Component.literal("Width"));
 		widthBox.setMaxLength(2);
 		depthBox = new EditBox(this.font, left + 122, editY, 34, 18, Component.literal("Depth"));
@@ -118,15 +190,15 @@ public final class AgentScreen extends Screen {
 		roofCycleBtn = Button.builder(Component.literal("gable"), btn -> {
 			roofIdx = (roofIdx + 1) % ROOF_CYCLE.size();
 			btn.setMessage(Component.literal(ROOF_CYCLE.get(roofIdx)));
-		}).bounds(left + 162, editY, 58, 18).build();
+		}).bounds(left + 162, editY, 72, 18).build();
 
 		styleCycleBtn = Button.builder(Component.literal("rustic"), btn -> {
 			styleIdx = (styleIdx + 1) % STYLE_CYCLE.size();
 			btn.setMessage(Component.literal(STYLE_CYCLE.get(styleIdx)));
-		}).bounds(left + 224, editY, 62, 18).build();
+		}).bounds(left + 238, editY, 64, 18).build();
 
 		applyEditBtn = Button.builder(Component.literal("Recompile"), btn -> applyQuickEdits())
-				.bounds(left + 290, editY, 98, 18)
+				.bounds(left + 306, editY, 114, 18)
 				.build();
 
 		addRenderableWidget(widthBox);
@@ -139,7 +211,7 @@ public final class AgentScreen extends Screen {
 		for (int i = 0; i < 3; i++) {
 			final int slot = i;
 			Button b = Button.builder(Component.literal("#" + (i + 1)), btn -> selectPlotSlot(slot))
-					.bounds(left + 12 + (i * 126), top + 256, 122, 20)
+					.bounds(left + 12 + (i * 138), top + PANEL_HEIGHT - 28, 134, 20)
 					.build();
 			plotButtons.add(b);
 			addRenderableWidget(b);
@@ -175,12 +247,19 @@ public final class AgentScreen extends Screen {
 
 		super.render(g, mouseX, mouseY, partialTick);
 
-		g.drawString(this.font, "Minecraft AI Builder  [K to close]", left + 12, top + 10, 0xFF7CE89E, false);
+		g.drawString(this.font, "Minecraft AI Builder  [K close | /chatbot]", left + 12, top + 9, 0xFF7CE89E, false);
 
-		int statusY = editMode ? top + 104 : top + 82;
+		// Render Size values cleanly inside Row 2
+		int sizeLabelY = top + 53;
+		g.drawString(this.font, "W:", left + 80, sizeLabelY, 0xFFCCCCCC, false);
+		g.drawString(this.font, String.valueOf(state.targetWidth()), left + 118, sizeLabelY, 0xFF7CE89E, false);
+		g.drawString(this.font, "D:", left + 170, sizeLabelY, 0xFFCCCCCC, false);
+		g.drawString(this.font, String.valueOf(state.targetDepth()), left + 208, sizeLabelY, 0xFF7CE89E, false);
+
+		int statusY = editMode ? top + 120 : top + 98;
 		if (editMode) {
-			g.drawString(this.font, "W:", left + 34, top + 85, 0xFFCCCCCC, false);
-			g.drawString(this.font, "D:", left + 108, top + 85, 0xFFCCCCCC, false);
+			g.drawString(this.font, "W:", left + 34, top + 101, 0xFFCCCCCC, false);
+			g.drawString(this.font, "D:", left + 108, top + 101, 0xFFCCCCCC, false);
 		}
 
 		g.drawString(this.font, trimToWidth(state.statusText(), PANEL_WIDTH - 24), left + 12, statusY, 0xFFEAEAEA, false);
@@ -198,7 +277,7 @@ public final class AgentScreen extends Screen {
 		}
 
 		int listTop = barY + 24;
-		int listBottom = state.scoutPlotsSnapshot().isEmpty() ? (top + PANEL_HEIGHT - 14) : (top + 250);
+		int listBottom = state.scoutPlotsSnapshot().isEmpty() ? (top + PANEL_HEIGHT - 12) : (top + PANEL_HEIGHT - 34);
 		if (showJson && !state.planJson().isBlank()) {
 			String[] lines = state.planJson().split("\n");
 			int y = listTop;
@@ -256,7 +335,9 @@ public final class AgentScreen extends Screen {
 		}
 		editMode = false;
 		showJson = false;
-		AiBuilderClient.requestPlan(prompt);
+		armedClearInv = false;
+		updateClearInvLabel();
+		AiBuilderClient.requestPlan(prompt, state.targetWidth(), state.targetDepth());
 		refreshButtonStates();
 	}
 
@@ -293,8 +374,8 @@ public final class AgentScreen extends Screen {
 	private void syncEditFieldsFromPlan() {
 		BuildPlan plan = state.parsedPlanOrNull();
 		if (plan == null) {
-			widthBox.setValue("9");
-			depthBox.setValue("7");
+			widthBox.setValue(String.valueOf(state.targetWidth()));
+			depthBox.setValue(String.valueOf(state.targetDepth()));
 			return;
 		}
 		widthBox.setValue(String.valueOf(plan.footprint().width()));
@@ -313,8 +394,9 @@ public final class AgentScreen extends Screen {
 		if (planId == null) {
 			return;
 		}
-		int w = parseOr(widthBox.getValue(), 9);
-		int d = parseOr(depthBox.getValue(), 7);
+		int w = parseOr(widthBox.getValue(), state.targetWidth());
+		int d = parseOr(depthBox.getValue(), state.targetDepth());
+		state.setTargetDimensions(w, d);
 		AiBuilderClient.recompilePreview(planId, w, d, ROOF_CYCLE.get(roofIdx), STYLE_CYCLE.get(styleIdx));
 	}
 
@@ -350,6 +432,10 @@ public final class AgentScreen extends Screen {
 				b.visible = false;
 			}
 		}
+	}
+
+	private void updateClearInvLabel() {
+		clearInvBtn.setMessage(Component.literal(armedClearInv ? "Confirm Clear!" : "Clear Inv"));
 	}
 
 	private String trimToWidth(String text, int maxPx) {

@@ -60,6 +60,28 @@ public final class Prompts {
 	public static final String EXPLAIN_SYSTEM =
 			"You are a concise Minecraft building & seed assistant. Reply in 1-3 short plain sentences.";
 
+	public static final String CHATBOT_SYSTEM = """
+			You are an interactive Minecraft builder assistant chatbot inside the game.
+			Decide what action matches the player's request using context (whether an active AI build exists and nearby blocks):
+			- MODIFY_AI_PLAN: user wants to adjust/redesign/resize/re-material/move the door of the AI build (e.g. "move door east", "make it taller", "add a pool", "change roof to spruce").
+			- REPLACE_BLOCK: user wants to swap a block type in the nearby build around them (e.g. "replace oak_planks with spruce_planks"). Set fromBlock & toBlock cleanly as minecraft block ids without "minecraft:" if standard.
+			- CLEAR_BLOCKS: user wants to remove grass, flowers, snow, trees, or a specific block nearby. Set targetFilter (e.g. "foliage", "water", or block id) & radius (3..16).
+			- ADD_LANTERNS: user asks to light up or add lanterns/torches around the nearby build or area.
+			- ADD_STAIRS_UP: user asks to add a staircase going up in direction facing them or cardinal direction.
+			- ADD_FENCE_PERIMETER: user asks to fence or railing around their current spot/platform.
+			- ADD_DOORWAY: user asks to punch/add a door on the nearby wall in front of them.
+			- UNDO: user asks to undo the last edit or build.
+			- GIVE_USED_BLOCKS: user asks to receive the blocks used in their inventory.
+			- ANSWER_ONLY: general question, tip, or clarification needed.
+			Output ONLY JSON matching the schema with a concise, friendly 1-sentence reply.
+			""";
+
+	public static final String CHATBOT_REFINE_SYSTEM = """
+			You are modifying an existing Minecraft BuildPlan JSON according to the user's requested change.
+			Keep all parts of the plan valid (footprint in 5..31, valid allowlisted block IDs, at least one door, valid gable ridgeAxis along longer side, valid wings/porches/treehouse/details).
+			Apply ONLY the requested changes while preserving the rest of the structure cleanly. Output ONLY valid BuildPlan JSON.
+			""";
+
 	private Prompts() {
 	}
 
@@ -111,6 +133,26 @@ public final class Prompts {
 		props.add("preferences", prefsArr);
 		obj.add("properties", props);
 		obj.add("required", arr("version", "needs", "preferences"));
+		return obj;
+	}
+
+	public static JsonObject chatbotActionSchema() {
+		JsonObject obj = new JsonObject();
+		obj.addProperty("type", "object");
+		obj.addProperty("additionalProperties", false);
+		JsonObject props = new JsonObject();
+		props.add("action", enumProp(
+				"MODIFY_AI_PLAN", "REPLACE_BLOCK", "CLEAR_BLOCKS",
+				"ADD_LANTERNS", "ADD_STAIRS_UP", "ADD_FENCE_PERIMETER",
+				"ADD_DOORWAY", "UNDO", "GIVE_USED_BLOCKS", "ANSWER_ONLY"));
+		props.add("reply", strProp());
+		props.add("fromBlock", nullableStrProp());
+		props.add("toBlock", nullableStrProp());
+		props.add("direction", enumProp("north", "south", "east", "west"));
+		props.add("radius", intProp(2, 16));
+		props.add("targetFilter", nullableStrProp());
+		obj.add("properties", props);
+		obj.add("required", arr("action", "reply", "direction", "radius"));
 		return obj;
 	}
 
