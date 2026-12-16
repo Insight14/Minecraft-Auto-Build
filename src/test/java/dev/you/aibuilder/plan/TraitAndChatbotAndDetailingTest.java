@@ -62,7 +62,7 @@ class TraitAndChatbotAndDetailingTest {
 
 		// Interior spreads across floor 2 in multi-story builds
 		assertTrue(all.stream().anyMatch(p -> p.pos().y() == 5
-				&& (p.stateSpec().contains("red_bed") || p.stateSpec().contains("bookshelf"))));
+				&& (p.stateSpec().contains("_bed") || p.stateSpec().contains("bookshelf"))));
 	}
 
 	@Test

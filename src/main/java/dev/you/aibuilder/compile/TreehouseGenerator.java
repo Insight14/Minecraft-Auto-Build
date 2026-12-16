@@ -8,10 +8,13 @@ import dev.you.aibuilder.plan.BuildPlan;
 import dev.you.aibuilder.plan.TreeSpec;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Random;
+import java.util.Set;
 
 /**
  * Compiles organic sculpted treehouses with flared roots, climbable stem ladders or
@@ -76,6 +79,8 @@ public final class TreehouseGenerator {
 				mainGlass,
 				wood,
 				true,
+				true,
+				designSeed,
 				plan.interior());
 
 		// Carve access hole inside main deck around trunk/ladder or spiral landing
@@ -126,6 +131,8 @@ public final class TreehouseGenerator {
 							pod.glassWalls(),
 							wood,
 							false,
+							false,
+							designSeed,
 							List.of("chest", "lantern", "crafting_table"));
 					buildFencedBridge(branchPodsMap, cx, deckY, cz, targetCenterX, podOy, targetCenterZ, wood);
 
@@ -165,6 +172,9 @@ public final class TreehouseGenerator {
 				spec,
 				wood,
 				plan.details() != null && plan.details().skylight());
+
+		// 5. Ceiling foliage, glowing cave vines, spore blossoms & hanging lanterns inside the main treetop pod
+		addInteriorCanopyFoliage(canopyMap, mainOriginX, deckY, mainOriginZ, mainW, mainD, deckH, mainOctagonal, wood, designSeed);
 
 		List<Step> steps = new ArrayList<>();
 		if (!trunkMap.isEmpty()) {
@@ -363,6 +373,8 @@ public final class TreehouseGenerator {
 			boolean glassWalls,
 			WoodSet wood,
 			boolean balconyDeck,
+			boolean isMainPod,
+			long designSeed,
 			List<String> interior) {
 		boolean octagonal = "octagonal".equalsIgnoreCase(shape) && w >= 7 && d >= 7;
 
@@ -440,29 +452,309 @@ public final class TreehouseGenerator {
 				wood.door() + "[facing=south,half=upper,hinge=left,open=false,powered=false]");
 		map.put(new BlockCoord(doorX, baseY + 3, doorZ + 1), "minecraft:lantern[hanging=true,waterlogged=false]");
 
-		// Compact pod interior furnishings along inner wall
-		if (interior != null && !interior.isEmpty()) {
+		// Pod interior furnishings
+		if (isMainPod) {
+			populateTreehouseInterior(map, ox, baseY, oz, w, d, h, octagonal, wood, designSeed, interior);
+		} else if (interior != null && !interior.isEmpty()) {
 			int ix = ox + 2;
 			int iz = oz + 2;
-			for (int i = 0; i < Math.min(interior.size(), 5); i++) {
-				int px = ix + (i % 3);
-				int pz = iz + (i / 3) * 2;
+			for (int i = 0; i < Math.min(interior.size(), 3); i++) {
+				int px = ix + (i % 2);
+				int pz = iz + (i / 2);
 				if (px >= ox + w - 2 || pz >= oz + d - 2) {
 					continue;
 				}
 				String item = interior.get(i).toLowerCase(Locale.ROOT);
-				String spec = switch (item) {
-					case "bed" -> "minecraft:red_bed[facing=east,part=foot,occupied=false]";
-					case "bookshelf" -> "minecraft:bookshelf";
-					case "crafting_table" -> "minecraft:crafting_table";
-					case "furnace" -> "minecraft:furnace[facing=south,lit=false]";
+				String itemSpec = switch (item) {
 					case "chest" -> "minecraft:chest[facing=south,type=single,waterlogged=false]";
-					case "anvil" -> "minecraft:anvil[facing=north]";
+					case "crafting_table" -> "minecraft:crafting_table";
 					default -> "minecraft:lantern[hanging=false,waterlogged=false]";
 				};
-				map.put(new BlockCoord(px, baseY + 1, pz), spec);
+				map.put(new BlockCoord(px, baseY + 1, pz), itemSpec);
 			}
 		}
+	}
+
+	private enum TreeInteriorMode {
+		BASIC_TREETOP,
+		COZY_NATURE_NEST,
+		CANOPY_STUDY_LOUNGE,
+		SKY_CONSERVATORY
+	}
+
+	private static long mixTreeSeed(long z) {
+		z = (z ^ (z >>> 30)) * 0xBF58476D1CE4E5B9L;
+		z = (z ^ (z >>> 27)) * 0x94D049BB133111EBL;
+		return z ^ (z >>> 31);
+	}
+
+	private static TreeInteriorMode selectTreeInteriorMode(long designSeed) {
+		long seed = designSeed == 0L ? 0x13572468L : designSeed;
+		Random rng = new Random(mixTreeSeed(seed ^ 0x6A09E667F3BCC908L));
+		if (rng.nextInt(4) == 0) {
+			return TreeInteriorMode.BASIC_TREETOP;
+		}
+		return switch (rng.nextInt(3)) {
+			case 0 -> TreeInteriorMode.COZY_NATURE_NEST;
+			case 1 -> TreeInteriorMode.CANOPY_STUDY_LOUNGE;
+			default -> TreeInteriorMode.SKY_CONSERVATORY;
+		};
+	}
+
+	private static void populateTreehouseInterior(
+			Map<BlockCoord, String> map,
+			int ox,
+			int baseY,
+			int oz,
+			int w,
+			int d,
+			int h,
+			boolean octagonal,
+			WoodSet wood,
+			long designSeed,
+			List<String> interior) {
+		long seed = designSeed == 0L ? 0x13572468L : designSeed;
+		Random rng = new Random(mixTreeSeed(seed ^ 0x243F6A8885A308D3L));
+		TreeInteriorMode mode = selectTreeInteriorMode(designSeed);
+
+		int cx = ox + w / 2;
+		int cz = oz + d / 2;
+		int doorX = ox + w / 2;
+		int doorZ = oz + d - 1;
+
+		// Keep central trunk/ladder hub + doorway clear on all Y levels
+		Set<BlockCoord> reserved = new HashSet<>();
+		for (int dx = -1; dx <= 1; dx++) {
+			for (int dz = -1; dz <= 1; dz++) {
+				reserved.add(new BlockCoord(cx + dx, baseY + 1, cz + dz));
+			}
+		}
+		for (int dx = -1; dx <= 1; dx++) {
+			for (int dz = -1; dz <= 0; dz++) {
+				reserved.add(new BlockCoord(doorX + dx, baseY + 1, doorZ + dz));
+			}
+		}
+
+		boolean isCherry = wood.planks().contains("cherry");
+		String bedColor = isCherry ? "minecraft:pink_bed" : (rng.nextBoolean() ? "minecraft:green_bed" : "minecraft:red_bed");
+		String carpetMain = isCherry ? "minecraft:white_carpet" : "minecraft:moss_carpet";
+		String carpetAccent = isCherry ? "minecraft:pink_carpet" : (rng.nextBoolean() ? "minecraft:green_carpet" : "minecraft:red_carpet");
+		String potted = isCherry ? "minecraft:potted_cherry_sapling"
+				: (rng.nextBoolean() ? "minecraft:potted_flowering_azalea_bush" : "minecraft:potted_azalea_bush");
+
+		// 1. Quiet bed corner in NW or NE interior
+		BlockCoord bedFoot = findSafePodCell(ox, baseY + 1, oz, w, d, octagonal, reserved, map,
+				List.of(new BlockCoord(ox + 1, baseY + 1, oz + 2), new BlockCoord(ox + w - 3, baseY + 1, oz + 2)));
+		if (bedFoot != null && isPodInteriorFree(bedFoot.offset(1, 0, 0), ox, oz, w, d, octagonal, reserved, map)) {
+			map.put(bedFoot, bedColor + "[facing=east,part=foot,occupied=false]");
+			map.put(bedFoot.offset(1, 0, 0), bedColor + "[facing=east,part=head,occupied=false]");
+			reserved.add(bedFoot);
+			reserved.add(bedFoot.offset(1, 0, 0));
+
+			BlockCoord nightstand = bedFoot.offset(0, 0, -1);
+			if (isPodInteriorFree(nightstand, ox, oz, w, d, octagonal, reserved, map)) {
+				map.put(nightstand, "minecraft:barrel[facing=up,open=false]");
+				map.put(nightstand.offset(0, 1, 0), mode == TreeInteriorMode.BASIC_TREETOP
+						? "minecraft:lantern[hanging=false,waterlogged=false]"
+						: potted);
+				reserved.add(nightstand);
+			}
+		}
+
+		// 2. Core crafting / storage utilities along east or west side
+		List<BlockCoord> utilSlots = List.of(
+				new BlockCoord(ox + w - 2, baseY + 1, oz + 2),
+				new BlockCoord(ox + w - 2, baseY + 1, oz + 3),
+				new BlockCoord(ox + 1, baseY + 1, oz + d - 3),
+				new BlockCoord(ox + 2, baseY + 1, oz + 1));
+		String[] utilBlocks = mode == TreeInteriorMode.BASIC_TREETOP
+				? new String[] { "minecraft:crafting_table", "minecraft:chest[facing=west,type=single,waterlogged=false]", "minecraft:lantern[hanging=false,waterlogged=false]" }
+				: new String[] {
+						"minecraft:crafting_table",
+						rng.nextBoolean() ? "minecraft:smoker[facing=west,lit=false]" : "minecraft:furnace[facing=west,lit=false]",
+						"minecraft:chest[facing=north,type=single,waterlogged=false]",
+						"minecraft:bookshelf" };
+		int placedUtil = 0;
+		for (BlockCoord slot : utilSlots) {
+			if (placedUtil >= utilBlocks.length) {
+				break;
+			}
+			if (isPodInteriorFree(slot, ox, oz, w, d, octagonal, reserved, map)) {
+				map.put(slot, utilBlocks[placedUtil++]);
+				reserved.add(slot);
+			}
+		}
+
+		if (mode == TreeInteriorMode.BASIC_TREETOP) {
+			// Keep uncluttered: small moss/leaf rug strip only
+			BlockCoord rug = new BlockCoord(cx + 2, baseY + 1, cz);
+			if (isPodInteriorFree(rug, ox, oz, w, d, octagonal, reserved, map)) {
+				map.put(rug, carpetMain);
+			}
+			return;
+		}
+
+		// 3. Creative theme accents inspired by Archive 3 treehouse interiors
+		switch (mode) {
+			case CANOPY_STUDY_LOUNGE -> {
+				// Glass floor peek window looking down at the forest canopy (treehouseint3)
+				BlockCoord g1 = new BlockCoord(ox + 2, baseY, oz + d - 3);
+				BlockCoord g2 = g1.offset(1, 0, 0);
+				if (isPodInteriorCell(g1.x() - ox, g1.z() - oz, w, d, octagonal)
+						&& isPodInteriorCell(g2.x() - ox, g2.z() - oz, w, d, octagonal)
+						&& !reserved.contains(g1.offset(0, 1, 0))
+						&& !reserved.contains(g2.offset(0, 1, 0))) {
+					map.put(g1, "minecraft:glass");
+					map.put(g2, "minecraft:glass");
+					map.put(g1.offset(0, -1, 0), "minecraft:air");
+					map.put(g2.offset(0, -1, 0), "minecraft:air");
+				}
+				// Tucked reading armchair + bookshelf pillar
+				BlockCoord chair = new BlockCoord(ox + w - 3, baseY + 1, oz + d - 3);
+				if (isPodInteriorFree(chair, ox, oz, w, d, octagonal, reserved, map)) {
+					map.put(chair, wood.stairs() + "[facing=south,half=bottom,shape=straight,waterlogged=false]");
+					reserved.add(chair);
+					BlockCoord shelf = chair.offset(0, 0, -1);
+					if (isPodInteriorFree(shelf, ox, oz, w, d, octagonal, reserved, map)) {
+						map.put(shelf, "minecraft:bookshelf");
+						map.put(shelf.offset(0, 1, 0), potted);
+						reserved.add(shelf);
+					}
+				}
+			}
+			case SKY_CONSERVATORY -> {
+				// Twin scenic lounge chairs flanking a lantern/plant side table (treehouseint4)
+				BlockCoord c1 = new BlockCoord(ox + w - 3, baseY + 1, oz + d - 3);
+				BlockCoord tbl = new BlockCoord(ox + w - 2, baseY + 1, oz + d - 3);
+				if (isPodInteriorFree(c1, ox, oz, w, d, octagonal, reserved, map)
+						&& isPodInteriorFree(tbl, ox, oz, w, d, octagonal, reserved, map)) {
+					map.put(c1, wood.stairs() + "[facing=south,half=bottom,shape=straight,waterlogged=false]");
+					map.put(tbl, wood.fence() + "[east=false,north=false,south=false,west=false,waterlogged=false]");
+					map.put(tbl.offset(0, 1, 0), "minecraft:lantern[hanging=false,waterlogged=false]");
+					reserved.add(c1);
+					reserved.add(tbl);
+				}
+				BlockCoord planter = new BlockCoord(ox + 1, baseY + 1, oz + 3);
+				if (isPodInteriorFree(planter, ox, oz, w, d, octagonal, reserved, map)) {
+					map.put(planter, "minecraft:moss_block");
+					map.put(planter.offset(0, 1, 0), isCherry ? "minecraft:cherry_leaves" : "minecraft:flowering_azalea");
+					reserved.add(planter);
+				}
+			}
+			case COZY_NATURE_NEST -> {
+				// Nature storage alcove + azalea planter + lantern post
+				BlockCoord cornerPlanter = new BlockCoord(ox + 1, baseY + 1, oz + d - 2);
+				if (isPodInteriorFree(cornerPlanter, ox, oz, w, d, octagonal, reserved, map)) {
+					map.put(cornerPlanter, "minecraft:moss_block");
+					map.put(cornerPlanter.offset(0, 1, 0), "minecraft:flowering_azalea");
+					reserved.add(cornerPlanter);
+				}
+				BlockCoord shelf = new BlockCoord(ox + 2, baseY + 1, oz + 1);
+				if (isPodInteriorFree(shelf, ox, oz, w, d, octagonal, reserved, map)) {
+					map.put(shelf, "minecraft:bookshelf");
+					map.put(shelf.offset(0, 1, 0), "minecraft:lantern[hanging=false,waterlogged=false]");
+					reserved.add(shelf);
+				}
+			}
+			default -> {
+			}
+		}
+
+		// 4. Woven organic moss & colored carpet walkway tiles
+		for (int oxOff = -1; oxOff <= 2; oxOff++) {
+			for (int ozOff = -1; ozOff <= 1; ozOff++) {
+				BlockCoord rp = new BlockCoord(cx + 2 + oxOff, baseY + 1, cz + ozOff);
+				if (isPodInteriorFree(rp, ox, oz, w, d, octagonal, reserved, map)) {
+					boolean accent = (oxOff + ozOff) % 2 == 0;
+					map.put(rp, accent ? carpetAccent : carpetMain);
+				}
+			}
+		}
+	}
+
+	private static void addInteriorCanopyFoliage(
+			Map<BlockCoord, String> canopyMap,
+			int ox,
+			int baseY,
+			int oz,
+			int w,
+			int d,
+			int h,
+			boolean octagonal,
+			WoodSet wood,
+			long designSeed) {
+		if (h < 4 || selectTreeInteriorMode(designSeed) == TreeInteriorMode.BASIC_TREETOP) {
+			return;
+		}
+		Random rng = new Random(mixTreeSeed((designSeed == 0L ? 0x13572468L : designSeed) ^ 0xB7E151628AED2A6BL));
+		int ceilY = baseY + h;
+		List<BlockCoord> ceilingHooks = List.of(
+				new BlockCoord(ox + 2, ceilY, oz + 2),
+				new BlockCoord(ox + w - 3, ceilY, oz + 2),
+				new BlockCoord(ox + 2, ceilY, oz + d - 3),
+				new BlockCoord(ox + w - 3, ceilY, oz + d - 3));
+		for (int i = 0; i < ceilingHooks.size(); i++) {
+			BlockCoord hook = ceilingHooks.get(i);
+			if (!isPodInteriorCell(hook.x() - ox, hook.z() - oz, w, d, octagonal)) {
+				continue;
+			}
+			canopyMap.put(hook, wood.leaves());
+			BlockCoord drop = hook.offset(0, -1, 0);
+			if (drop.y() >= baseY + 3 && !canopyMap.containsKey(drop)) {
+				if (i % 2 == 0) {
+					canopyMap.put(drop, "minecraft:lantern[hanging=true,waterlogged=false]");
+				} else if (rng.nextBoolean()) {
+					canopyMap.put(drop, "minecraft:cave_vines[age=0,berries=true]");
+				}
+			}
+		}
+	}
+
+	private static BlockCoord findSafePodCell(
+			int ox,
+			int y,
+			int oz,
+			int w,
+			int d,
+			boolean octagonal,
+			Set<BlockCoord> reserved,
+			Map<BlockCoord, String> map,
+			List<BlockCoord> candidates) {
+		for (BlockCoord c : candidates) {
+			if (isPodInteriorFree(c, ox, oz, w, d, octagonal, reserved, map)) {
+				return c;
+			}
+		}
+		return null;
+	}
+
+	private static boolean isPodInteriorCell(int lx, int lz, int w, int d, boolean octagonal) {
+		if (lx <= 0 || lx >= w - 1 || lz <= 0 || lz >= d - 1) {
+			return false;
+		}
+		if (octagonal && isOctagonCorner(lx, lz, w, d)) {
+			return false;
+		}
+		return !isPodWallCell(lx, lz, w, d, octagonal);
+	}
+
+	private static boolean isPodInteriorFree(
+			BlockCoord c,
+			int ox,
+			int oz,
+			int w,
+			int d,
+			boolean octagonal,
+			Set<BlockCoord> reserved,
+			Map<BlockCoord, String> map) {
+		if (!isPodInteriorCell(c.x() - ox, c.z() - oz, w, d, octagonal)) {
+			return false;
+		}
+		if (reserved.contains(c)) {
+			return false;
+		}
+		String existing = map.get(c);
+		return existing == null || "minecraft:air".equals(existing);
 	}
 
 	private static void buildFencedBridge(

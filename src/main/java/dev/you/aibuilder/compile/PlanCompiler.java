@@ -51,7 +51,7 @@ public final class PlanCompiler {
 
 		addIfNonEmpty(steps, "Openings", Openings.generate(plan, palette));
 		addIfNonEmpty(steps, "Roof", RoofGenerators.get(plan.roof().style()).generate(plan, palette));
-		addIfNonEmpty(steps, "Interior", Interior.generate(plan, palette));
+		addIfNonEmpty(steps, "Interior", Interior.generate(plan, palette, designSeed));
 
 		boolean hasComposableFeatures = (plan.wings() != null && !plan.wings().isEmpty())
 				|| (plan.porches() != null && !plan.porches().isEmpty())

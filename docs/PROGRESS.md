@@ -1,5 +1,24 @@
 # Progress Log
 
+## Creative, Varied & Occasionally Basic Interiors (Archives 2 & 3)
+- **Date**: 2026-12-16
+- **What was done**:
+  - Analyzed 14 interior design references across `Archive 2.zip` (general, rustic dining/hearth, starter bedrooms, kitchens, and modern lounges/bedrooms) and `Archive 3.zip` (treehouse & nature-filled interiors).
+  - Expanded `palettes.json` (`162` verified MC `1.21.1` block IDs in `Palettes.allKnownBlocks()`) with interior and botanical blocks (`smoker`, `cauldron`, `lectern`, `flower_pot`, `potted_azalea_bush`, `potted_flowering_azalea_bush`, `potted_cherry_sapling`, `potted_fern`, `moss_carpet`, biome carpets, biome wool/beds, `spore_blossom`, `cave_vines`, `end_rod`, `sea_lantern`, `ochre_froglight`, `white_candle`, `sea_pickle`, `decorated_pot`, `jukebox`, `enchanting_table`, `cartography_table`, `amethyst_cluster`, `iron_trapdoor`, `smooth_quartz_slab`, `quartz_stairs`, `heavy_weighted_pressure_plate`).
+  - Upgraded `Interior` (`PlanCompiler` now passes `designSeed` while preserving deterministic `designSeed == 0L` behavior) with SplitMix64 seed mixing and modular room assemblies across 4 themes:
+    - `BASIC_STARTER` (~25% of seeds across archetypes): intentionally uncluttered, breathable layouts with essential bed/workstations, simple credenza, and light carpet.
+    - `MODERN_SLEEK`: platform/headboard beds with concrete nightstands, L-shaped quartz/stair lounge sofas, coffee tables with candles/plants, kitchenettes (`barrel` + `smoker` + `cauldron` + `iron_trapdoor` vent), study desks, bordered area rugs, and `sea_lantern` pendants.
+    - `COZY_HEARTH`: corner hearths/kitchens, candlelit dining tables with stair chairs, `bookshelf` + `lectern`/`jukebox` corners, and upstairs bedrooms in multi-story builds.
+    - `BOTANICAL_CONSERVATORY`: indoor `moss_block` + `flowering_azalea`/leaf planters, woodland rugs, and high-headroom hanging leaves / `cave_vines` / `spore_blossom` accents.
+  - Upgraded `TreehouseGenerator` main pod interiors with SplitMix64-selected themes (`BASIC_TREETOP` ~25%, `COZY_NATURE_NEST`, `CANOPY_STUDY_LOUNGE` with a see-through `glass` floor peek window and bookshelf nook, and `SKY_CONSERVATORY` with scenic lounge chairs) plus ceiling leaf/vine/hanging-lantern foliage (`addInteriorCanopyFoliage`), while reserving central trunk/ladder shafts and south doorway corridors.
+  - Added 2 unit tests in `ComposableArchitectureTest` (`interiorsMixCreativeThemesAndBasicStarterLayoutsAcrossSeeds` and `treehouseInteriorsIncludeNatureDetailsAndKeepCentralHubOpen`) and aligned `TraitAndChatbotAndDetailingTest` for multi-color beds (`_bed`).
+- **Verification**:
+  - `./gradlew remapJar test --tests "*Test" --tests "!LiveOllamaIntegrationTest"`: **`62` unit tests passed (`0` failures, `0` skipped)** and `remapJar` built cleanly.
+  - `./gradlew runServer --no-daemon`: verified all **`162` palette block IDs** on startup, compiled `modern_villa` (`2067` blocks) and `treehouse` (`1837` blocks), planned & built `'Rustic Mangrove Canopy House'` (`1818` blocks -> undone `1518` blocks) and `'Sleek Mangrove Modern Villa'` (`1953` blocks) with `qwen2.5:7b` and **`0` blockstate warnings or errors**.
+  - `./gradlew runClient --no-daemon`: verified **`Minecraft AI Builder initialized (client)`** (`BUILD SUCCESSFUL`).
+- **Known issues**:
+  - None.
+
 ## In-Game Chatbot (/chatbot), Trait Classifier, UI Enhancements & Door/Pool/Interior Fixes
 - **Date**: 2026-12-16
 - **What was done**:

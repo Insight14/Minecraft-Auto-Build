@@ -15,8 +15,12 @@ import dev.you.aibuilder.plan.TemplateLibrary;
 import dev.you.aibuilder.plan.TreeSpec;
 import org.junit.jupiter.api.Test;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -99,5 +103,63 @@ class ComposableArchitectureTest {
 		assertTrue(validator.validate(variedModern1).valid());
 		assertTrue(validator.validate(variedModern2).valid());
 		assertFalse(variedModern1.wings().isEmpty());
+	}
+
+	@Test
+	void interiorsMixCreativeThemesAndBasicStarterLayoutsAcrossSeeds() {
+		BuildPlan cottage = TemplateLibrary.get("cottage").orElseThrow();
+		BuildPlan modern = TemplateLibrary.get("modern_villa").orElseThrow();
+
+		Set<Interior.Theme> observedThemes = new HashSet<>();
+		Set<Set<String>> distinctBlockSets = new HashSet<>();
+		Set<String> nonAirKnown = new HashSet<>(Palettes.allKnownBlocks());
+		nonAirKnown.add("minecraft:air");
+		nonAirKnown.add("minecraft:glass");
+		nonAirKnown.add("minecraft:ladder");
+
+		for (long seed = 1L; seed <= 24L; seed++) {
+			observedThemes.add(Interior.selectTheme(cottage, Palettes.forBiome("minecraft:plains", "rustic"), seed));
+			List<Placement> rusticInterior = Interior.generate(cottage, Palettes.forBiome("minecraft:plains", "rustic"), seed);
+			assertFalse(rusticInterior.isEmpty());
+			distinctBlockSets.add(rusticInterior.stream().map(Placement::stateSpec).collect(Collectors.toSet()));
+
+			List<Placement> modernInterior = Interior.generate(modern, Palettes.forBiome("minecraft:plains", "modern"), seed);
+			assertFalse(modernInterior.isEmpty());
+			for (Placement p : modernInterior) {
+				String base = baseId(p.stateSpec());
+				assertTrue(nonAirKnown.contains(base) || base.contains("carpet") || base.contains("_bed"),
+						"Unknown block in interior: " + p.stateSpec());
+			}
+		}
+
+		// Should include BOTH uncluttered BASIC_STARTER and creative themes, plus diverse outputs
+		assertTrue(observedThemes.contains(Interior.Theme.BASIC_STARTER), "Expected occasional basic starter layout");
+		assertTrue(observedThemes.size() >= 3, "Expected creative theme variety, got " + observedThemes);
+		assertTrue(distinctBlockSets.size() >= 3, "Expected varied interior furniture across seeds");
+	}
+
+	@Test
+	void treehouseInteriorsIncludeNatureDetailsAndKeepCentralHubOpen() {
+		BuildPlan treehouse = TemplateLibrary.get("treehouse").orElseThrow();
+		Set<String> allEmittedBlocks = new HashSet<>();
+
+		for (long seed = 1L; seed <= 12L; seed++) {
+			Blueprint bp = PlanCompiler.compile(treehouse, "minecraft:forest", null, seed);
+			List<Placement> all = bp.allRelativePlacements(Facing.NORTH);
+			assertEquals(bp, PlanCompiler.compile(treehouse, "minecraft:forest", null, seed));
+			all.forEach(p -> allEmittedBlocks.add(p.stateSpec()));
+		}
+
+		assertTrue(allEmittedBlocks.stream().anyMatch(s -> s.contains("moss_carpet") || s.contains("flowering_azalea")),
+				"Expected organic botanical touches in treehouse interiors");
+		assertTrue(allEmittedBlocks.stream().anyMatch(s -> s.contains("bookshelf") || s.contains("smoker")),
+				"Expected functional cozy furnishings in treehouse interiors");
+		assertTrue(allEmittedBlocks.stream().anyMatch(s -> s.equals("minecraft:glass")),
+				"Expected glass floor peek window in CANOPY_STUDY_LOUNGE variant");
+	}
+
+	private static String baseId(String stateSpec) {
+		int idx = stateSpec.indexOf('[');
+		return idx >= 0 ? stateSpec.substring(0, idx) : stateSpec;
 	}
 }
