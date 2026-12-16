@@ -191,6 +191,11 @@ public final class Palettes {
 					}
 				}
 			}
+			if (root.has("detailBlocks")) {
+				for (JsonElement el : root.getAsJsonArray("detailBlocks")) {
+					addIfPresent(knownOut, el.getAsString());
+				}
+			}
 			knownOut.add("minecraft:glass");
 			knownOut.add("minecraft:glass_pane");
 			knownOut.add("minecraft:ladder");

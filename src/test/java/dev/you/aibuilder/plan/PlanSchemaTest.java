@@ -26,7 +26,7 @@ class PlanSchemaTest {
 
 	@Test
 	void roundTripsAllBuiltInTemplates() {
-		assertEquals(7, TemplateLibrary.all().size());
+		assertEquals(TemplateLibrary.TEMPLATE_NAMES.size(), TemplateLibrary.all().size());
 		for (String name : TemplateLibrary.TEMPLATE_NAMES) {
 			BuildPlan plan = TemplateLibrary.get(name).orElseThrow(() -> new AssertionError("Missing template " + name));
 			String json = PlanSchema.toJson(plan);

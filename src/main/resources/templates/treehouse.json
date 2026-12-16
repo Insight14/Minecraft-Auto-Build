@@ -1,0 +1,41 @@
+{
+  "name": "Canopy Branch Treehouse",
+  "style": "rustic",
+  "archetype": "treehouse",
+  "footprint": { "width": 9, "depth": 9 },
+  "foundation": { "block": "oak_log", "depth": 1, "stilts": true },
+  "floors": [
+    { "height": 4, "wallBlock": "oak_planks", "cornerBlock": "oak_log", "floorBlock": "oak_planks" }
+  ],
+  "roof": { "style": "leaf_cone", "block": "azalea_leaves", "overhang": 1, "ridgeAxis": "auto" },
+  "openings": [
+    { "type": "door", "wall": "south", "count": 1 },
+    { "type": "window", "wall": "north", "count": 2 },
+    { "type": "window", "wall": "east", "count": 2 },
+    { "type": "window", "wall": "west", "count": 2 }
+  ],
+  "interior": ["bed", "bookshelf", "crafting_table", "furnace", "chest", "lantern"],
+  "treehouse": {
+    "trunkRadius": 1,
+    "trunkHeight": 9,
+    "woodType": "oak",
+    "stairStyle": "ladder_inside",
+    "canopyStyle": "leaf_cone",
+    "leafBlock": "azalea_leaves",
+    "pods": [
+      { "dx": 7, "dy": 0, "dz": 2, "width": 5, "depth": 5, "height": 3, "shape": "octagonal", "glassWalls": true, "roofStyle": "canopy", "hangingBasket": false },
+      { "dx": -6, "dy": -1, "dz": -2, "width": 5, "depth": 5, "height": 3, "shape": "rect", "glassWalls": false, "roofStyle": "flat", "hangingBasket": true }
+    ],
+    "hangingLanterns": true,
+    "droopingVines": true
+  },
+  "details": {
+    "proudFrame": true,
+    "windowShutters": false,
+    "flowerBoxes": false,
+    "chimney": false,
+    "weatheredStone": true,
+    "skylight": true,
+    "pool": false
+  }
+}

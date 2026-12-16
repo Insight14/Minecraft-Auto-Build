@@ -9,7 +9,23 @@
       "foundation": "minecraft:cobblestone",
       "door": "minecraft:oak_door",
       "window": "minecraft:glass_pane",
-      "extras": ["minecraft:spruce_stairs", "minecraft:spruce_slab", "minecraft:stone_bricks", "minecraft:oak_log"]
+      "extras": [
+        "minecraft:oak_log",
+        "minecraft:spruce_planks",
+        "minecraft:stripped_spruce_log",
+        "minecraft:spruce_stairs",
+        "minecraft:spruce_slab",
+        "minecraft:stone_bricks",
+        "minecraft:mossy_cobblestone",
+        "minecraft:mossy_stone_bricks",
+        "minecraft:cobblestone_stairs",
+        "minecraft:stone_brick_stairs",
+        "minecraft:deepslate_tile_stairs",
+        "minecraft:deepslate_tile_slab",
+        "minecraft:oak_leaves",
+        "minecraft:azalea_leaves",
+        "minecraft:flowering_azalea_leaves"
+      ]
     },
     "forest": {
       "walls": "minecraft:oak_planks",
@@ -20,7 +36,18 @@
       "foundation": "minecraft:cobblestone",
       "door": "minecraft:oak_door",
       "window": "minecraft:glass_pane",
-      "extras": ["minecraft:oak_stairs", "minecraft:oak_slab", "minecraft:stone_bricks", "minecraft:birch_planks"]
+      "extras": [
+        "minecraft:oak_log",
+        "minecraft:spruce_log",
+        "minecraft:oak_stairs",
+        "minecraft:oak_slab",
+        "minecraft:stone_bricks",
+        "minecraft:mossy_cobblestone",
+        "minecraft:birch_planks",
+        "minecraft:oak_leaves",
+        "minecraft:azalea_leaves",
+        "minecraft:flowering_azalea_leaves"
+      ]
     },
     "taiga": {
       "walls": "minecraft:spruce_planks",
@@ -31,7 +58,18 @@
       "foundation": "minecraft:cobblestone",
       "door": "minecraft:spruce_door",
       "window": "minecraft:glass_pane",
-      "extras": ["minecraft:stone_bricks", "minecraft:spruce_log"]
+      "extras": [
+        "minecraft:spruce_log",
+        "minecraft:dark_oak_planks",
+        "minecraft:stripped_dark_oak_log",
+        "minecraft:dark_oak_log",
+        "minecraft:dark_oak_stairs",
+        "minecraft:dark_oak_slab",
+        "minecraft:stone_bricks",
+        "minecraft:deepslate_tile_stairs",
+        "minecraft:deepslate_tile_slab",
+        "minecraft:spruce_leaves"
+      ]
     },
     "snowy": {
       "walls": "minecraft:spruce_planks",
@@ -42,7 +80,14 @@
       "foundation": "minecraft:stone_bricks",
       "door": "minecraft:spruce_door",
       "window": "minecraft:glass_pane",
-      "extras": ["minecraft:cobblestone", "minecraft:snow_block"]
+      "extras": [
+        "minecraft:spruce_log",
+        "minecraft:cobblestone",
+        "minecraft:snow_block",
+        "minecraft:deepslate_tile_stairs",
+        "minecraft:deepslate_tile_slab",
+        "minecraft:spruce_leaves"
+      ]
     },
     "desert": {
       "walls": "minecraft:smooth_sandstone",
@@ -53,7 +98,12 @@
       "foundation": "minecraft:sandstone",
       "door": "minecraft:acacia_door",
       "window": "minecraft:glass_pane",
-      "extras": ["minecraft:cut_sandstone", "minecraft:smooth_sandstone_stairs", "minecraft:smooth_sandstone_slab"]
+      "extras": [
+        "minecraft:cut_sandstone",
+        "minecraft:smooth_sandstone_stairs",
+        "minecraft:smooth_sandstone_slab",
+        "minecraft:oak_leaves"
+      ]
     },
     "badlands": {
       "walls": "minecraft:cut_sandstone",
@@ -64,7 +114,12 @@
       "foundation": "minecraft:terracotta",
       "door": "minecraft:acacia_door",
       "window": "minecraft:glass_pane",
-      "extras": ["minecraft:smooth_sandstone", "minecraft:red_sandstone", "minecraft:red_sandstone_stairs"]
+      "extras": [
+        "minecraft:smooth_sandstone",
+        "minecraft:red_sandstone",
+        "minecraft:red_sandstone_stairs",
+        "minecraft:oak_leaves"
+      ]
     },
     "savanna": {
       "walls": "minecraft:acacia_planks",
@@ -75,7 +130,11 @@
       "foundation": "minecraft:stone_bricks",
       "door": "minecraft:acacia_door",
       "window": "minecraft:glass_pane",
-      "extras": ["minecraft:cobblestone", "minecraft:acacia_log"]
+      "extras": [
+        "minecraft:cobblestone",
+        "minecraft:acacia_log",
+        "minecraft:acacia_leaves"
+      ]
     },
     "jungle": {
       "walls": "minecraft:jungle_planks",
@@ -86,7 +145,13 @@
       "foundation": "minecraft:mossy_cobblestone",
       "door": "minecraft:jungle_door",
       "window": "minecraft:glass_pane",
-      "extras": ["minecraft:cobblestone", "minecraft:jungle_log"]
+      "extras": [
+        "minecraft:cobblestone",
+        "minecraft:jungle_log",
+        "minecraft:jungle_leaves",
+        "minecraft:azalea_leaves",
+        "minecraft:flowering_azalea_leaves"
+      ]
     },
     "mountain": {
       "walls": "minecraft:stone_bricks",
@@ -97,7 +162,15 @@
       "foundation": "minecraft:stone",
       "door": "minecraft:spruce_door",
       "window": "minecraft:glass_pane",
-      "extras": ["minecraft:cobblestone", "minecraft:andesite", "minecraft:deepslate_tiles"]
+      "extras": [
+        "minecraft:cobblestone",
+        "minecraft:andesite",
+        "minecraft:deepslate_tiles",
+        "minecraft:spruce_planks",
+        "minecraft:spruce_log",
+        "minecraft:spruce_stairs",
+        "minecraft:spruce_leaves"
+      ]
     },
     "stony": {
       "walls": "minecraft:stone_bricks",
@@ -108,7 +181,11 @@
       "foundation": "minecraft:stone",
       "door": "minecraft:iron_door",
       "window": "minecraft:glass_pane",
-      "extras": ["minecraft:cobblestone", "minecraft:polished_deepslate"]
+      "extras": [
+        "minecraft:cobblestone",
+        "minecraft:polished_deepslate",
+        "minecraft:spruce_leaves"
+      ]
     },
     "swamp": {
       "walls": "minecraft:mangrove_planks",
@@ -119,7 +196,13 @@
       "foundation": "minecraft:oak_log",
       "door": "minecraft:mangrove_door",
       "window": "minecraft:glass_pane",
-      "extras": ["minecraft:mossy_cobblestone", "minecraft:oak_planks"]
+      "extras": [
+        "minecraft:mossy_cobblestone",
+        "minecraft:oak_planks",
+        "minecraft:mangrove_log",
+        "minecraft:mangrove_leaves",
+        "minecraft:azalea_leaves"
+      ]
     },
     "mangrove": {
       "walls": "minecraft:mangrove_planks",
@@ -130,7 +213,12 @@
       "foundation": "minecraft:oak_log",
       "door": "minecraft:mangrove_door",
       "window": "minecraft:glass_pane",
-      "extras": ["minecraft:mud_bricks", "minecraft:mangrove_log"]
+      "extras": [
+        "minecraft:mud_bricks",
+        "minecraft:mangrove_log",
+        "minecraft:mangrove_leaves",
+        "minecraft:azalea_leaves"
+      ]
     },
     "cherry_grove": {
       "walls": "minecraft:cherry_planks",
@@ -141,7 +229,15 @@
       "foundation": "minecraft:stone_bricks",
       "door": "minecraft:cherry_door",
       "window": "minecraft:glass_pane",
-      "extras": ["minecraft:cobblestone", "minecraft:cherry_log"]
+      "extras": [
+        "minecraft:cobblestone",
+        "minecraft:cherry_log",
+        "minecraft:cherry_leaves",
+        "minecraft:dark_oak_planks",
+        "minecraft:dark_oak_log",
+        "minecraft:dark_oak_stairs",
+        "minecraft:dark_oak_slab"
+      ]
     }
   },
   "styleOverrides": {
@@ -161,7 +257,32 @@
       "foundation": "minecraft:stone_bricks",
       "door": "minecraft:dark_oak_door",
       "window": "minecraft:glass_pane",
-      "extras": ["minecraft:white_concrete", "minecraft:black_concrete", "minecraft:dark_oak_planks"]
+      "extras": [
+        "minecraft:white_concrete",
+        "minecraft:black_concrete",
+        "minecraft:dark_oak_planks",
+        "minecraft:tinted_glass",
+        "minecraft:oak_leaves"
+      ]
     }
-  }
+  },
+  "detailBlocks": [
+    "minecraft:lantern",
+    "minecraft:chain",
+    "minecraft:campfire",
+    "minecraft:bricks",
+    "minecraft:brick_stairs",
+    "minecraft:brick_slab",
+    "minecraft:oak_fence",
+    "minecraft:spruce_fence",
+    "minecraft:dark_oak_fence",
+    "minecraft:cherry_fence",
+    "minecraft:oak_trapdoor",
+    "minecraft:spruce_trapdoor",
+    "minecraft:dark_oak_trapdoor",
+    "minecraft:cherry_trapdoor",
+    "minecraft:moss_block",
+    "minecraft:flowering_azalea",
+    "minecraft:vine"
+  ]
 }

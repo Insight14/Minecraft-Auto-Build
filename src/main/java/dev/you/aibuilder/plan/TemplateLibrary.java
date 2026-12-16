@@ -15,7 +15,8 @@ import java.util.Optional;
  */
 public final class TemplateLibrary {
 	public static final List<String> TEMPLATE_NAMES = List.of(
-			"cottage", "cabin", "farmhouse", "longhouse", "watchtower", "desert_house", "stilt_house");
+			"cottage", "cabin", "farmhouse", "longhouse", "watchtower",
+			"desert_house", "stilt_house", "treehouse", "modern_villa");
 
 	private static final Map<String, BuildPlan> TEMPLATES = loadAll();
 

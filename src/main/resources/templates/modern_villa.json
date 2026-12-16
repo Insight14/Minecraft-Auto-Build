@@ -1,0 +1,32 @@
+{
+  "name": "Cantilevered Quartz Villa",
+  "style": "modern",
+  "archetype": "modern",
+  "footprint": { "width": 11, "depth": 9 },
+  "foundation": { "block": "stone_bricks", "depth": 1, "stilts": false },
+  "floors": [
+    { "height": 4, "wallBlock": "smooth_quartz", "cornerBlock": "gray_concrete", "floorBlock": "oak_planks" },
+    { "height": 4, "wallBlock": "smooth_quartz", "cornerBlock": "gray_concrete", "floorBlock": "oak_planks" }
+  ],
+  "roof": { "style": "flat", "block": "quartz_stairs", "overhang": 1, "ridgeAxis": "auto" },
+  "openings": [
+    { "type": "door", "wall": "south", "count": 1 },
+    { "type": "window", "wall": "south", "count": 2 },
+    { "type": "window", "wall": "north", "count": 2 },
+    { "type": "window", "wall": "east", "count": 2 },
+    { "type": "window", "wall": "west", "count": 2 }
+  ],
+  "interior": ["bed", "crafting_table", "chest", "bookshelf", "lantern", "carpet"],
+  "wings": [
+    { "dx": 5, "dy": 4, "dz": -2, "width": 7, "depth": 7, "height": 4, "roofStyle": "flat", "wallBlock": "white_concrete", "frameBlock": "black_concrete", "roofBlock": "quartz_stairs" }
+  ],
+  "details": {
+    "proudFrame": false,
+    "windowShutters": false,
+    "flowerBoxes": false,
+    "chimney": false,
+    "weatheredStone": false,
+    "skylight": false,
+    "pool": true
+  }
+}

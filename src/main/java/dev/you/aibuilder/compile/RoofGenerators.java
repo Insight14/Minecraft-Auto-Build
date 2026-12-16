@@ -28,6 +28,9 @@ public final class RoofGenerators {
 			case "hip" -> RoofGenerators::generateHip;
 			case "shed" -> RoofGenerators::generateShed;
 			case "flat" -> RoofGenerators::generateFlat;
+			case "leaf_cone" -> (plan, pal) -> generateLeafCanopy(plan, pal, "leaf_cone");
+			case "leaf_dome" -> (plan, pal) -> generateLeafCanopy(plan, pal, "leaf_dome");
+			case "leaf_umbrella" -> (plan, pal) -> generateLeafCanopy(plan, pal, "leaf_umbrella");
 			default -> RoofGenerators::generateGable;
 		};
 	}
@@ -259,6 +262,73 @@ public final class RoofGenerators {
 			}
 		}
 		return FoundationGenerator.toSortedList(map);
+	}
+
+	public static List<Placement> generateLeafCanopy(BuildPlan plan, BiomePalette palette, String canopyStyle) {
+		int w = plan.footprint().width();
+		int d = plan.footprint().depth();
+		int wallTop = wallTopY(plan);
+		String rawRoof = plan.roof().block();
+		String leafBlock = (rawRoof != null && rawRoof.contains("leaves"))
+				? FoundationGenerator.resolveBlock(rawRoof, "minecraft:azalea_leaves")
+				: pickLeafForPalette(palette);
+		Map<BlockCoord, String> map = new LinkedHashMap<>();
+		double cx = (w - 1) / 2.0;
+		double cz = (d - 1) / 2.0;
+		double rx = w / 2.0 + ("leaf_umbrella".equals(canopyStyle) ? 3.0 : 1.5);
+		double rz = d / 2.0 + ("leaf_umbrella".equals(canopyStyle) ? 3.0 : 1.5);
+		int height = "leaf_cone".equals(canopyStyle)
+				? Math.max(4, Math.min(w, d) / 2 + 2)
+				: ("leaf_umbrella".equals(canopyStyle) ? 4 : Math.max(4, Math.min(w, d) / 2 + 1));
+		int baseY = "leaf_umbrella".equals(canopyStyle) ? wallTop + 2 : wallTop;
+
+		for (int dy = 0; dy <= height; dy++) {
+			double t = (double) dy / height;
+			double shrink = "leaf_cone".equals(canopyStyle)
+					? (1.0 - t * 0.92)
+					: Math.sqrt(Math.max(0.0, 1.0 - t * t));
+			double layerRx = Math.max(1.0, rx * shrink);
+			double layerRz = Math.max(1.0, rz * shrink);
+			int minX = (int) Math.floor(cx - layerRx);
+			int maxX = (int) Math.ceil(cx + layerRx);
+			int minZ = (int) Math.floor(cz - layerRz);
+			int maxZ = (int) Math.ceil(cz + layerRz);
+			for (int x = minX; x <= maxX; x++) {
+				for (int z = minZ; z <= maxZ; z++) {
+					double nx = (x - cx) / layerRx;
+					double nz = (z - cz) / layerRz;
+					double distSq = nx * nx + nz * nz;
+					if (distSq <= 1.05) {
+						boolean hollow = dy == 0 && x >= 1 && x <= w - 2 && z >= 1 && z <= d - 2;
+						if (!hollow) {
+							String spec = leafSpec(leafBlock, x, baseY + dy, z);
+							map.put(new BlockCoord(x, baseY + dy, z), spec);
+							if (dy == 0 && distSq > 0.72 && ((Math.abs(x * 7 + z * 13) % 5) == 0)) {
+								map.put(new BlockCoord(x, baseY - 1, z), spec);
+							}
+						}
+					}
+				}
+			}
+		}
+		return FoundationGenerator.toSortedList(map);
+	}
+
+	public static String leafSpec(String baseLeafBlock, int x, int y, int z) {
+		String leaf = FoundationGenerator.resolveBlock(baseLeafBlock, "minecraft:azalea_leaves");
+		if (leaf.endsWith("azalea_leaves") && Math.abs((x * 17 + y * 31 + z * 11)) % 5 == 0) {
+			leaf = "minecraft:flowering_azalea_leaves";
+		}
+		return leaf + "[distance=7,persistent=true,waterlogged=false]";
+	}
+
+	private static String pickLeafForPalette(BiomePalette palette) {
+		for (String ex : palette.extras()) {
+			if (ex.endsWith("_leaves")) {
+				return ex;
+			}
+		}
+		return "minecraft:oak_leaves";
 	}
 
 	static boolean resolveRidgeAlongZ(int w, int d, String ridgeAxis) {

@@ -10,14 +10,15 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Deterministic compiler pipeline converting a validated {@link BuildPlan} into an ordered {@link Blueprint}.
+ * Deterministic composable compiler pipeline converting a validated {@link BuildPlan}
+ * into ordered {@link Step}s for treehouses, multi-wing houses/cabins, and modern villas.
  */
 public final class PlanCompiler {
 	private PlanCompiler() {
 	}
 
 	public static Blueprint compile(BuildPlan plan, String biomeId) {
-		return compile(plan, biomeId, null);
+		return compile(plan, biomeId, null, 0L);
 	}
 
 	public static Blueprint compile(BuildPlan plan, String biomeId, int[] siteHeights) {
@@ -28,6 +29,14 @@ public final class PlanCompiler {
 		Objects.requireNonNull(plan, "plan");
 		BiomePalette palette = Palettes.forBiome(biomeId, plan.style());
 		List<Step> steps = new ArrayList<>();
+
+		if (plan.isTreehouse()) {
+			addIfNonEmpty(steps, "Site prep", FoundationGenerator.levelAndFill(plan, siteHeights, palette));
+			for (Step s : TreehouseGenerator.generate(plan, palette, designSeed)) {
+				addIfNonEmpty(steps, s.label(), s.placements());
+			}
+			return new Blueprint(plan.footprint().width(), plan.footprint().depth(), steps);
+		}
 
 		addIfNonEmpty(steps, "Site prep", FoundationGenerator.levelAndFill(plan, siteHeights, palette));
 		addIfNonEmpty(steps, "Foundation", FoundationGenerator.generate(plan, palette));
@@ -43,8 +52,21 @@ public final class PlanCompiler {
 		addIfNonEmpty(steps, "Openings", Openings.generate(plan, palette));
 		addIfNonEmpty(steps, "Roof", RoofGenerators.get(plan.roof().style()).generate(plan, palette));
 		addIfNonEmpty(steps, "Interior", Interior.generate(plan, palette));
-		if (designSeed != 0L) {
-			addIfNonEmpty(steps, "Exterior details", ExteriorDetails.generate(plan, palette, designSeed));
+
+		boolean hasComposableFeatures = (plan.wings() != null && !plan.wings().isEmpty())
+				|| (plan.porches() != null && !plan.porches().isEmpty())
+				|| plan.details() != null;
+
+		if (hasComposableFeatures) {
+			addIfNonEmpty(steps, "Wings & terraces", WingAndPorchGenerator.generateWings(plan, palette));
+			addIfNonEmpty(steps, "Porches & stairs", WingAndPorchGenerator.generatePorches(plan, palette));
+		}
+
+		if (designSeed != 0L || hasComposableFeatures) {
+			addIfNonEmpty(steps, "Pro detailing", ProDetailing.generate(plan, palette, designSeed));
+			if (designSeed != 0L) {
+				addIfNonEmpty(steps, "Exterior details", ExteriorDetails.generate(plan, palette, designSeed));
+			}
 		}
 
 		return new Blueprint(plan.footprint().width(), plan.footprint().depth(), steps);

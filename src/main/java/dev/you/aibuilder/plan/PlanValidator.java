@@ -76,6 +76,9 @@ public final class PlanValidator {
 		validateRoof(plan.roof(), plan.footprint(), totalWallHeight, errors);
 		validateOpenings(plan.openings(), plan.footprint(), errors);
 		validateInterior(plan.interior(), plan.footprint(), errors);
+		validateWings(plan.wings(), errors);
+		validatePorches(plan.porches(), errors);
+		validateTreehouse(plan.treehouse(), errors);
 
 		if (errors.isEmpty()) {
 			int estimatedBlocks = estimateMaxBlocks(plan);
@@ -166,6 +169,90 @@ public final class PlanValidator {
 		validateBlockId("roof.block", roof.block(), true, errors);
 		if (totalWallHeight > MAX_TOTAL_HEIGHT) {
 			errors.add("total height exceeds " + MAX_TOTAL_HEIGHT);
+		}
+	}
+
+	private void validateWings(List<WingSpec> wings, List<String> errors) {
+		if (wings == null) {
+			return;
+		}
+		if (wings.size() > 6) {
+			errors.add("wings count " + wings.size() + " exceeds max 6");
+		}
+		for (int i = 0; i < wings.size(); i++) {
+			WingSpec w = wings.get(i);
+			if (w == null) {
+				errors.add("wings[" + i + "] must not be null");
+				continue;
+			}
+			if (w.width() < 4 || w.width() > 21 || w.depth() < 4 || w.depth() > 21) {
+				errors.add("wings[" + i + "] size must be in [4, 21]");
+			}
+			if (w.height() < 3 || w.height() > 6) {
+				errors.add("wings[" + i + "].height must be in [3, 6]");
+			}
+			if (w.wallBlock() != null && !w.wallBlock().isBlank()) {
+				validateBlockId("wings[" + i + "].wallBlock", w.wallBlock(), false, errors);
+			}
+			if (w.frameBlock() != null && !w.frameBlock().isBlank()) {
+				validateBlockId("wings[" + i + "].frameBlock", w.frameBlock(), false, errors);
+			}
+			if (w.roofBlock() != null && !w.roofBlock().isBlank()) {
+				validateBlockId("wings[" + i + "].roofBlock", w.roofBlock(), true, errors);
+			}
+		}
+	}
+
+	private void validatePorches(List<PorchSpec> porches, List<String> errors) {
+		if (porches == null) {
+			return;
+		}
+		if (porches.size() > 4) {
+			errors.add("porches count exceeds max 4");
+		}
+		for (int i = 0; i < porches.size(); i++) {
+			PorchSpec p = porches.get(i);
+			if (p == null) {
+				continue;
+			}
+			if (p.depth() < 1 || p.depth() > 6) {
+				errors.add("porches[" + i + "].depth must be in [1, 6]");
+			}
+			if (p.elevationY() < 0 || p.elevationY() > 16) {
+				errors.add("porches[" + i + "].elevationY must be in [0, 16]");
+			}
+		}
+	}
+
+	private void validateTreehouse(TreeSpec tree, List<String> errors) {
+		if (tree == null) {
+			return;
+		}
+		if (tree.trunkRadius() < 1 || tree.trunkRadius() > 2) {
+			errors.add("treehouse.trunkRadius must be in [1, 2]");
+		}
+		if (tree.trunkHeight() < 4 || tree.trunkHeight() > 16) {
+			errors.add("treehouse.trunkHeight must be in [4, 16]");
+		}
+		if (tree.leafBlock() != null && !tree.leafBlock().isBlank()) {
+			validateBlockId("treehouse.leafBlock", tree.leafBlock(), false, errors);
+		}
+		if (tree.pods() != null) {
+			if (tree.pods().size() > 6) {
+				errors.add("treehouse.pods count exceeds max 6");
+			}
+			for (int i = 0; i < tree.pods().size(); i++) {
+				BranchPod pod = tree.pods().get(i);
+				if (pod == null) {
+					continue;
+				}
+				if (pod.width() < 4 || pod.width() > 15 || pod.depth() < 4 || pod.depth() > 15) {
+					errors.add("treehouse.pods[" + i + "] size must be in [4, 15]");
+				}
+				if (pod.height() < 3 || pod.height() > 6) {
+					errors.add("treehouse.pods[" + i + "].height must be in [3, 6]");
+				}
+			}
 		}
 	}
 
@@ -267,7 +354,23 @@ public final class PlanValidator {
 		int rd = d + 2 * o;
 		int roofHeight = Math.max(1, (Math.min(rw, rd) + 1) / 2);
 		int roofBlocks = rw * rd + (roofHeight * Math.max(rw, rd));
-		return foundationBlocks + wallBlocks + floorSlabs + roofBlocks + plan.interior().size() + 32;
+		int wingBlocks = 0;
+		if (plan.wings() != null) {
+			for (WingSpec wing : plan.wings()) {
+				wingBlocks += (2 * wing.width() + 2 * wing.depth()) * wing.height() + wing.width() * wing.depth();
+			}
+		}
+		int treeBlocks = 0;
+		if (plan.treehouse() != null) {
+			TreeSpec t = plan.treehouse();
+			treeBlocks += t.trunkHeight() * 12 + 120;
+			if (t.pods() != null) {
+				for (BranchPod pod : t.pods()) {
+					treeBlocks += pod.width() * pod.depth() * 2 + (2 * pod.width() + 2 * pod.depth()) * pod.height();
+				}
+			}
+		}
+		return foundationBlocks + wallBlocks + floorSlabs + roofBlocks + wingBlocks + treeBlocks + plan.interior().size() + 32;
 	}
 
 	public static String normalizeBlockId(String id) {

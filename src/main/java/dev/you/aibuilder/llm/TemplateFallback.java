@@ -35,6 +35,8 @@ public final class TemplateFallback {
 
 	static String chooseTemplateName(String description, SiteContext site) {
 		String text = description == null ? "" : description.toLowerCase(Locale.ROOT);
+		if (text.contains("tree") || text.contains("canopy") || text.contains("leaf") || text.contains("leaves") || text.contains("branch")) return "treehouse";
+		if (text.contains("modern") || text.contains("villa") || text.contains("quartz") || text.contains("pool") || text.contains("mansion")) return "modern_villa";
 		if (text.contains("tower") || text.contains("watchtower") || text.contains("keep")) return "watchtower";
 		if (text.contains("longhouse") || text.contains("hall") || text.contains("barn")) return "longhouse";
 		if (text.contains("farm") || text.contains("manor") || text.contains("two-story") || text.contains("2 story")) return "farmhouse";
@@ -89,11 +91,15 @@ public final class TemplateFallback {
 			scaledFloors.add(new Floor(f.height(), wallBlock, cornerBlock, bp.floor()));
 		}
 
+		String roofStyle = base.roof().style();
 		String ridgeAxis = base.roof().ridgeAxis();
-		if ("gable".equalsIgnoreCase(base.roof().style())) {
+		if ("gable".equalsIgnoreCase(roofStyle)) {
 			ridgeAxis = w > d ? "x" : "z";
 		}
-		Roof roof = new Roof(base.roof().style(), roofBlock, base.roof().overhang(), ridgeAxis);
+		String chosenRoofBlock = base.isTreehouse() && base.roof().block().contains("leaves")
+				? base.roof().block()
+				: roofBlock;
+		Roof roof = new Roof(roofStyle, chosenRoofBlock, base.roof().overhang(), ridgeAxis);
 
 		List<Opening> scaledOpenings = new ArrayList<>();
 		boolean hasDoor = false;
@@ -128,7 +134,12 @@ public final class TemplateFallback {
 				List.copyOf(scaledFloors),
 				roof,
 				List.copyOf(scaledOpenings),
-				List.copyOf(scaledInterior));
+				List.copyOf(scaledInterior),
+				base.archetype(),
+				base.wings(),
+				base.porches(),
+				base.treehouse(),
+				base.details());
 	}
 
 	private static int clampAndPreferOdd(int value) {

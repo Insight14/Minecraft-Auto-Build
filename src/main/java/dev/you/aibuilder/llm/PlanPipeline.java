@@ -144,7 +144,7 @@ public final class PlanPipeline {
 				: null;
 		PlanResult baseResult = generate(description, hintedSite);
 		UniqueOutcome outcome = BuildVariation.ensureUnique(
-				baseResult.plan(),
+				BuildVariation.enforcePromptIntent(description, baseResult.plan(), hintedSite, seed),
 				hintedSite,
 				biomeId,
 				siteHeights,

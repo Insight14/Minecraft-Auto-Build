@@ -1,5 +1,20 @@
 # Progress Log
 
+## Pro-Builder Composable DSL v2 — Treehouses, Multi-Wing Houses, Cabins & Modern Villas
+- **Date**: 2026-12-16
+- **What was done**:
+  - Extended `palettes.json` & `Palettes` (`105` verified MC `1.21.1` blocks) with leaves (`oak_leaves`, `azalea_leaves`, `flowering_azalea_leaves`, `cherry_leaves`, `spruce_leaves`, etc.), chains, lanterns, campfires, bricks, trapdoors, fences, flower pots/azaleas, and modern concrete/quartz/glass blocks.
+  - Extended `BuildPlan`, `PlanSchema`, and `PlanValidator` with backward-compatible composable records: `WingSpec` (L-wings, cantilevered modern glass terraces), `PorchSpec` (elevated wraparound stilt decks + wide staircases), `TreeSpec` & `BranchPod` (sculpted trunks, flared roots, central ladders or exterior spiral stairs, diagonal branch rooms, octagonal/rect pods, bridges, hanging chain chests), and `DetailSpec` (`proudFrame`, `windowShutters`, `flowerBoxes`, `chimney`, `weatheredStone`, `skylight`, `pool`).
+  - Added `TreehouseGenerator`, `WingAndPorchGenerator`, `ProDetailing`, and leaf-canopy styles (`leaf_cone`, `leaf_dome`, `leaf_umbrella`) in `RoofGenerators` + `PlanCompiler`.
+  - Added `treehouse.json` and `modern_villa.json` templates in `TemplateLibrary` + `TemplateFallback`, updated `BuildVariation` (added `enforcePromptIntent` and composable treehouse/modern/porch/wing preservation), and updated `Prompts.PLANNER_SYSTEM` with pro-builder few-shot examples modeled after the 16 user reference screenshots (`house1..3`, `modernhouse1..4`, `hillsidecabin1..2`, `cabin3..4`, `treehouse1..5`).
+  - Added `ComposableArchitectureTest` (`3` tests) covering treehouse trunk/branch/ladder/canopy compilation, spiral cherry treehouse canopies, modern villas with pools, and prompt-intent enforcement.
+- **Verification**:
+  - `./gradlew remapJar test --tests "*Test" --tests "!LiveOllamaIntegrationTest"`: **`57` unit tests passed (`0` failures, `0` skipped)** and `remapJar` succeeded.
+  - `./gradlew runServer --no-daemon`: verified all `105` palette blocks exist in `BuiltInRegistries.BLOCK`; live `qwen2.5:7b` planned `'Mystic Mangrove Treehouse'` (`1932` blocks, `LLM_FIRST_TRY`) and `'Mangrove Modern Retreat'` (`2217` blocks, `VALID (warnings: [])`), both placed and undone cleanly with zero block warnings.
+  - `./gradlew runClient --no-daemon`: launched MC `1.21.1` cleanly (`CLIENT_INIT_OK=True`).
+- **Known issues**:
+  - None.
+
 ## Milestone 10 & Build Uniqueness — Polish, Config Reload, and >= 20% Per-Execution Variation
 - **Date**: 2026-12-11
 - **What was done**:
